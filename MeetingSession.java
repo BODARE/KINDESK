@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The phone's place in a Kinet meeting. Lives as long as the meeting, even if the
+ * The phone's place in a Kindesk meeting. Lives as long as the meeting, even if the
  * meeting screen is closed, so screen sharing and voice keep working in the background.
  */
 final class MeetingSession implements RoomClient.Listener {
@@ -98,21 +98,21 @@ final class MeetingSession implements RoomClient.Listener {
     }
 
     private void openToInternet(String server) {
-        internetStatus = "Connecting to the Trustlink server… (up to a minute the first time)";
+        internetStatus = "Connecting to the Kindesk server… (up to a minute the first time)";
         Thread t = new Thread(() -> {
             try {
                 hub.openToInternet(server, reason -> {
-                    internetStatus = "Not connected to the Trustlink server: " + reason;
+                    internetStatus = "Not connected to the Kindesk server: " + reason;
                     Ui u = ui;
                     if (u != null) u.refresh();
                 });
                 internetStatus = "Ready: anyone with the link or code can join";
             } catch (Exception e) {
-                internetStatus = "Could not reach the Trustlink server. Check mobile data or Wi-Fi. " + e.getMessage();
+                internetStatus = "Could not reach the Kindesk server. Check mobile data or Wi-Fi. " + e.getMessage();
             }
             Ui u = ui;
             if (u != null) u.refresh();
-        }, "trustlink-open-internet");
+        }, "kindesk-open-internet");
         t.setDaemon(true);
         t.start();
     }
@@ -154,7 +154,7 @@ final class MeetingSession implements RoomClient.Listener {
                     byte[] out = mixer.mix();
                     t.write(out, 0, out.length); // waits ~20 ms, keeping time
                 }
-            }, "kinet-speaker");
+            }, "kindesk-speaker");
             th.setDaemon(true);
             th.start();
         } catch (Exception ignored) {
@@ -207,7 +207,7 @@ final class MeetingSession implements RoomClient.Listener {
                         client.sendAudio(packet);
                     }
                 }
-            }, "kinet-mic");
+            }, "kindesk-mic");
             th.setDaemon(true);
             th.start();
             client.sendState(sharing, true, cameraOn);

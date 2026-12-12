@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -67,14 +67,14 @@ final class RoomClient {
 
     /** Connects over the same Wi-Fi in the background. Result arrives as onJoined or onClosed. */
     void connect(String host, int port, String code, String name, String kind) {
-        Thread t = new Thread(() -> run(host, port, null, code, name, kind), "kinet-room-client");
+        Thread t = new Thread(() -> run(host, port, null, code, name, kind), "kindesk-room-client");
         t.setDaemon(true);
         t.start();
     }
 
-    /** Connects through the Trustlink internet server (any network). Needs only the code. */
+    /** Connects through the Kindesk internet server (any network). Needs only the code. */
     void connectViaInternet(String server, String code, String name, String kind) {
-        Thread t = new Thread(() -> run(null, 0, server, code, name, kind), "kinet-room-client");
+        Thread t = new Thread(() -> run(null, 0, server, code, name, kind), "kindesk-room-client");
         t.setDaemon(true);
         t.start();
     }
@@ -203,7 +203,7 @@ final class RoomClient {
             } catch (Exception ignored) {
                 // Connection closed.
             }
-        }, "kinet-room-client-writer");
+        }, "kindesk-room-client-writer");
         t.setDaemon(true);
         t.start();
     }

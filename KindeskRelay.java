@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
@@ -19,16 +19,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Trustlink internet server ("relay").
+ * Kindesk internet server ("relay").
  *
  * Lets devices on different networks join one meeting. The meeting host connects here
  * and opens a room; members connect with the same one-way room number and are passed
  * through to the host. Everything passing through is already locked with the room code,
  * which this server never sees. It stores nothing and keeps no logs of content.
  *
- * Run: java app.kinet.test.TrustlinkRelay   (listens on $PORT, default 8080)
+ * Run: java app.kindesk.KindeskRelay   (listens on $PORT, default 8080)
  */
-public final class TrustlinkRelay {
+public final class KindeskRelay {
 
     static final int MAX_MEMBERS_PER_ROOM = 100;
     static final int MAX_ROOMS = 500;
@@ -42,14 +42,14 @@ public final class TrustlinkRelay {
         String env = System.getenv("PORT");
         if (env != null && !env.isEmpty()) port = Integer.parseInt(env.trim());
         if (args.length > 0) port = Integer.parseInt(args[0]);
-        new TrustlinkRelay().run(port);
+        new KindeskRelay().run(port);
     }
 
     void run(int port) throws IOException {
         ServerSocket ss = new ServerSocket();
         ss.setReuseAddress(true);
         ss.bind(new InetSocketAddress(port), 256);
-        System.out.println("Trustlink relay listening on port " + port);
+        System.out.println("Kindesk relay listening on port " + port);
         Thread pinger = new Thread(this::pingLoop, "relay-ping");
         pinger.setDaemon(true);
         pinger.start();
@@ -203,7 +203,7 @@ public final class TrustlinkRelay {
                 if (path.startsWith("/join")) {
                     htmlResponse(s, first.startsWith("HEAD ") ? "" : JOIN_PAGE);
                 } else {
-                    plainResponse(s, first.startsWith("HEAD ") ? "" : "Trustlink relay is running. Rooms open: "
+                    plainResponse(s, first.startsWith("HEAD ") ? "" : "Kindesk relay is running. Rooms open: "
                             + rooms.size() + "\n");
                 }
                 return;
@@ -366,7 +366,7 @@ public final class TrustlinkRelay {
      */
     static final String JOIN_PAGE = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            + "<title>Join a Trustlink meeting</title><style>"
+            + "<title>Join a Kindesk meeting</title><style>"
             + "body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#14112E;color:#F7F6FB;"
             + "display:flex;min-height:100vh;align-items:center;justify-content:center}"
             + ".card{background:#F7F6FB;color:#14112E;border-radius:24px;padding:32px 28px;max-width:420px;width:88%;text-align:center}"
@@ -376,24 +376,25 @@ public final class TrustlinkRelay {
             + "font-weight:700;margin:10px 0;text-decoration:none;cursor:pointer}"
             + ".primary{background:#5B3DF5;color:#F7F6FB}.soft{background:#ECEAF6;color:#5B3DF5}"
             + ".small{font-size:13px;color:#4B4766;margin-top:18px}</style></head><body><div class=\"card\">"
-            + "<svg class=\"logo\" viewBox=\"0 0 200 200\" aria-label=\"Trustlink\"><rect width=\"200\" height=\"200\" rx=\"48\" fill=\"#5B3DF5\"/>"
+            + "<svg class=\"logo\" viewBox=\"0 0 200 200\" aria-label=\"Kindesk\"><rect width=\"200\" height=\"200\" rx=\"48\" fill=\"#5B3DF5\"/>"
             + "<path d=\"M100,28 L154,46 L154,96 C154,132 131,158 100,174 C69,158 46,132 46,96 L46,46 Z\" fill=\"#F7F6FB\"/>"
             + "<circle cx=\"86\" cy=\"104\" r=\"20\" fill=\"none\" stroke=\"#5B3DF5\" stroke-width=\"9\"/>"
             + "<circle cx=\"114\" cy=\"104\" r=\"20\" fill=\"none\" stroke=\"#13C2B3\" stroke-width=\"9\"/></svg>"
-            + "<h1>Join the meeting</h1><p>You have been invited to a Trustlink meeting.</p>"
+            + "<h1>Join the meeting</h1><p>You have been invited to a Kindesk meeting.</p>"
             + "<div class=\"code\" id=\"code\">\u2014</div>"
-            + "<a class=\"btn primary\" id=\"open\" href=\"#\">Open in Trustlink app</a>"
+            + "<a class=\"btn primary\" id=\"open\" href=\"#\">Open in Kindesk app</a>"
             + "<button class=\"soft\" id=\"copy\">Copy meeting code</button>"
-            + "<p class=\"small\">On a computer: open Trustlink, click <b>Join</b> and paste this link or the code.<br>"
-            + "No app yet? Ask the person who invited you for the Trustlink app.</p>"
+            + "<p class=\"small\">On a computer: open Kindesk, click <b>Join</b> and paste this link or the code.</p>"
+            + "<a class=\"btn soft\" id=\"get\" href=\"" + Room.DOWNLOAD_URL + "\" target=\"_blank\" "
+            + "rel=\"noopener noreferrer\">No app yet? Download Kindesk from GitHub</a>"
             + "<p class=\"small\">Private: the code never leaves your device. Screens, cameras and voices are "
             + "encrypted with it.</p></div><script>"
             + "var c=(location.hash||'').replace('#','').toUpperCase().replace(/[^A-Z0-9-]/g,'');"
             + "var host=location.host;document.getElementById('code').textContent=c||'No code in this link';"
-            + "var deep='trustlink://join?code='+encodeURIComponent(c)+'&server='+encodeURIComponent(host);"
+            + "var deep='kindesk://join?code='+encodeURIComponent(c)+'&server='+encodeURIComponent(host);"
             + "var a=document.getElementById('open');"
             + "if(/Android/i.test(navigator.userAgent)){a.href='intent://join?code='+encodeURIComponent(c)+'&server='"
-            + "+encodeURIComponent(host)+'#Intent;scheme=trustlink;package=app.kinet.test;end';}else{a.href=deep;}"
+            + "+encodeURIComponent(host)+'#Intent;scheme=kindesk;package=app.kindesk;end';}else{a.href=deep;}"
             + "document.getElementById('copy').onclick=function(){if(navigator.clipboard){navigator.clipboard.writeText(c);}"
             + "this.textContent='Code copied';};</script></body></html>";
 

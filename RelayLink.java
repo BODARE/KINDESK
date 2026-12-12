@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -20,7 +20,7 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 /**
- * Connection to the Trustlink internet server, which lets devices on DIFFERENT networks
+ * Connection to the Kindesk internet server, which lets devices on DIFFERENT networks
  * (4G, other Wi-Fi) join the same meeting.
  *
  * Privacy: the server only passes along messages that are already locked with the room
@@ -75,7 +75,7 @@ final class RelayLink {
     static String roomIdFor(String code) throws IOException {
         try {
             PBEKeySpec spec = new PBEKeySpec(SecureChannel.normalize(code).toCharArray(),
-                    "trustlink-room-id-v1".getBytes(StandardCharsets.UTF_8), 20000, 128);
+                    "kindesk-room-id-v1".getBytes(StandardCharsets.UTF_8), 20000, 128);
             byte[] raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).getEncoded();
             StringBuilder sb = new StringBuilder();
             for (byte b : raw) sb.append(String.format("%02x", b & 0xFF));
@@ -155,7 +155,7 @@ final class RelayLink {
                     return;
                 }
             }
-        }, "trustlink-relay-ping");
+        }, "kindesk-relay-ping");
         t.setDaemon(true);
         t.start();
     }
@@ -182,7 +182,7 @@ final class RelayLink {
                 incoming.offer(END);
                 ws.close();
             }
-        }, "trustlink-relay-member-in");
+        }, "kindesk-relay-member-in");
         t.setDaemon(true);
         t.start();
     }
@@ -240,7 +240,7 @@ final class RelayLink {
                 ws.close();
                 listener.onRelayClosed(reason);
             }
-        }, "trustlink-relay-host-in");
+        }, "kindesk-relay-host-in");
         t.setDaemon(true);
         t.start();
     }
@@ -262,7 +262,7 @@ final class RelayLink {
             } catch (IOException | InterruptedException ignored) {
                 // Connection ended.
             }
-        }, "trustlink-relay-host-out");
+        }, "kindesk-relay-host-out");
         t.setDaemon(true);
         t.start();
     }

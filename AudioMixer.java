@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;

@@ -1,4 +1,4 @@
-# Trustlink (version 0.5 – Join with a link)
+# Kindesk (version 0.5 – Join with a link)
 
 Private screen sharing, camera, meetings and remote help for **Android phones and Windows computers**,
 on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encrypted with a one-time room code.
@@ -15,28 +15,29 @@ on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encry
 | **Control a Windows computer** after its owner clicks Allow | Tap to click | Full mouse + keyboard |
 | **Be controlled** by someone you allow | No (phones are never controlled) | Yes, with a red Stop bar |
 
-## Step 1 (once): start the free Trustlink server on Render
+## Step 1 (once): start the free Kindesk server on Render
 1. Go to **render.com** → sign up with your **GitHub** account (free plan).
 2. **New → Blueprint** → choose this repository → **Apply** (builds in about 3–5 minutes).
 3. The service is named **trustlink-relay**, so its address should be `https://trustlink-relay.onrender.com`,
    which is already built into the apps: nobody has to type it. Open it in a browser: it should say
-   "Trustlink relay is running". (If Render gives a different address, put it in `Room.DEFAULT_SERVER`.)
+   "Kindesk relay is running". (If Render gives a different address, put it in `Room.DEFAULT_SERVER`.)
 
 Free-plan notes: the server sleeps after 15 minutes without use and takes up to a minute to wake up.
 The free plan has limited monthly data: fine for testing, not for large classes.
 
 ## Step 2: get the apps
-Open **Releases** → newest build:
-- **Trustlink.apk** for Android (uninstall the old version first).
-- **Trustlink-Windows.zip** → unzip → **Trustlink.exe**.
+**Download from GitHub:** https://github.com/BODARE/kinet/releases/latest (newest build; the invite-link page
+also sends people without the app here).
+- **Kindesk.apk** for Android (uninstall the old version first).
+- **Kindesk-Windows.zip** → unzip → **Kindesk.exe**.
 
 ## How to use
 Works on **mobile data or any Wi-Fi**: no IP address and no Wi-Fi setup needed.
 1. **Create meeting** → the app makes a **meeting link** and a **code**. On a phone the share menu opens so
    you can send the link on WhatsApp, SMS or email. On a PC click **Copy invite link**.
-2. **Joining on a phone:** tap the link → **Open in Trustlink app** → you join automatically.
-   Or open Trustlink → **Meetings** → paste the link or type the code → **Join meeting**.
-3. **Joining on a PC:** open Trustlink → paste the link or type the code → **Join meeting**.
+2. **Joining on a phone:** tap the link → **Open in Kindesk app** → you join automatically.
+   Or open Kindesk → **Meetings** → paste the link or type the code → **Join meeting**.
+3. **Joining on a PC:** open Kindesk → paste the link or type the code → **Join meeting**.
 4. In the meeting: **Mic**, **Camera** (phones), **Share screen**, tap a tile to see it big,
    **Request control** for a PC (its owner must click **Allow**).
 
@@ -54,7 +55,7 @@ be controlled only after Allow.
 
 ## Technical notes
 - Plain Java, no third-party libraries. Android: `minSdk 26`, `targetSdk 34`. Windows: Java Swing packaged with
-  `jpackage`. Server: `TrustlinkRelay.java` (WebSocket, `Dockerfile` + `render.yaml`).
+  `jpackage`. Server: `KindeskRelay.java` (WebSocket, `Dockerfile` + `render.yaml`).
 - Meetings: one device runs the hub; members connect directly (TCP 47810) or through the relay (WebSocket).
   All meeting messages are AES-GCM sealed with a key derived from the room code; the relay sees only a PBKDF2
   room id and sealed bytes.

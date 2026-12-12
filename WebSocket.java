@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -23,7 +23,7 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
- * A small, dependency-free WebSocket (RFC 6455) used to reach the Trustlink internet server.
+ * A small, dependency-free WebSocket (RFC 6455) used to reach the Kindesk internet server.
  * Works the same on Android, Windows and the server. Binary messages only.
  */
 final class WebSocket implements Closeable {
@@ -103,7 +103,7 @@ final class WebSocket implements Closeable {
                 + "Connection: Upgrade\r\n"
                 + "Sec-WebSocket-Key: " + key + "\r\n"
                 + "Sec-WebSocket-Version: 13\r\n"
-                + "User-Agent: Trustlink\r\n\r\n";
+                + "User-Agent: Kindesk\r\n\r\n";
         rawOut.write(request.getBytes(StandardCharsets.US_ASCII));
         rawOut.flush();
 

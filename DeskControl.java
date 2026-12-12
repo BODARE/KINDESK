@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.awt.AWTException;
 import java.awt.BorderLayout;

@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 /** The privacy promises shown inside the app. Keep in step with PRIVACY_POLICY.md. */
 final class Privacy {
@@ -13,7 +13,7 @@ final class Privacy {
                     + "messages are copied.";
 
     static final String TEXT =
-            "Trustlink (version 0.4) – privacy policy\n\n"
+            "Kindesk (version 0.4) – privacy policy\n\n"
                     + "1. What is shared\n"
                     + "Only a live picture of your screen, and only after you tap Start sharing "
                     + "and Android's own \"Start now\" button. The helper can also send pointer "
@@ -28,7 +28,7 @@ final class Privacy {
                     + "or read anything.\n\n"
                     + "3. Where it goes\n"
                     + "On the same Wi-Fi, directly between devices. When someone joins from another "
-                    + "network (4G or other Wi-Fi), through the Trustlink internet server. That server "
+                    + "network (4G or other Wi-Fi), through the Kindesk internet server. That server "
                     + "only passes along data that is already locked with the room code; it never "
                     + "receives the code, cannot see screens, cameras or voices, and stores nothing. "
                     + "No data goes to any other company.\n\n"

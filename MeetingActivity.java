@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import android.Manifest;
 import android.app.Activity;
@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Kinet Meetings on the phone: host or join a room, see everyone's screens in a grid,
+ * Kindesk Meetings on the phone: host or join a room, see everyone's screens in a grid,
  * talk, share this phone's screen, and tap-to-click on computers that allowed control.
  */
 public class MeetingActivity extends Activity implements MeetingSession.Ui {
@@ -79,7 +79,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         if (MeetingSession.current == null) showSetup();
     }
 
-    /** A tapped invite link (trustlink://join?code=…&server=…) fills in the code and the server. */
+    /** A tapped invite link (kindesk://join?code=…&server=…) fills in the code and the server. */
     private void readInviteLink(Intent intent) {
         if (intent == null || intent.getData() == null) return;
         String link = intent.getData().toString();
@@ -119,7 +119,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     }
 
     private SharedPreferences prefs() {
-        return getSharedPreferences("trustlink", MODE_PRIVATE);
+        return getSharedPreferences("kindesk", MODE_PRIVATE);
     }
 
     private String savedServer() {
@@ -154,7 +154,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         scroll.setBackgroundColor(Ui.PAPER);
         LinearLayout col = Ui.column(this);
 
-        col.addView(Ui.text(this, "Trustlink Meetings", 28, Ui.INK, true));
+        col.addView(Ui.text(this, "Kindesk Meetings", 28, Ui.INK, true));
         col.addView(Ui.text(this, "Works on mobile data or any Wi-Fi. No address needed: "
                 + "just share the link or the code.", 15, Ui.MUTED, false), Ui.wide(this, 6));
 
@@ -187,7 +187,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         col.addView(join, Ui.wide(this, 12));
 
         TextView note = Ui.text(this, "Private by design: screens, cameras and voices are locked with the meeting "
-                + "code. The Trustlink server only passes along locked data and never sees the code. "
+                + "code. The Kindesk server only passes along locked data and never sees the code. "
                 + "Nothing is recorded or saved.", 13, Ui.MUTED, false);
         note.setBackground(Ui.card(this));
         int p = Ui.dp(this, 14);
@@ -236,8 +236,8 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         server.setText(savedServer());
         new AlertDialog.Builder(this)
-                .setTitle("Trustlink server")
-                .setMessage("Only change this if you run your own Trustlink server.")
+                .setTitle("Kindesk server")
+                .setMessage("Only change this if you run your own Kindesk server.")
                 .setView(server)
                 .setPositiveButton("Save", (d, w) -> saveServer(server.getText().toString()))
                 .setNegativeButton("Use default", (d, w) -> saveServer(""))
@@ -276,7 +276,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(pad, pad, pad, pad / 2);
-        TextView title = Ui.text(this, "Trustlink meeting", 20, Ui.PAPER, true);
+        TextView title = Ui.text(this, "Kindesk meeting", 20, Ui.PAPER, true);
         header.addView(title);
         countView = Ui.text(this, "", 13, 0xFFC9C5E8, false);
         header.addView(countView);

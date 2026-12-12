@@ -1,4 +1,4 @@
-name: Build Trustlink apps (Android + Windows)
+name: Build Kindesk apps (Android + Windows)
 
 on:
   push:
@@ -18,19 +18,19 @@ jobs:
       - name: Put files into Android folders
         run: |
           set -e
-          J=app/src/main/java/app/kinet/test
+          J=app/src/main/java/app/kindesk
           R=app/src/main/res
           mkdir -p $J $R/values $R/drawable $R/mipmap-anydpi-v26
           for f in *.java; do
             case "$f" in
-              Desk*|TrustlinkRelay.java) ;;   # Windows-only and server-only files
+              Desk*|KindeskRelay.java) ;;   # Windows-only and server-only files
               *) mv "$f" "$J/" ;;
             esac
           done
           if [ -f AndroidManifest.xml ]; then mv AndroidManifest.xml app/src/main/; fi
           if [ -f colors.xml ]; then mv colors.xml $R/values/; fi
           if [ -f ic_launcher.xml ]; then mv ic_launcher.xml $R/mipmap-anydpi-v26/; fi
-          for f in ic_kinet_full ic_kinet_small ic_launcher_fg; do
+          for f in ic_kindesk_full ic_kindesk_small ic_launcher_fg; do
             if [ -f "$f.xml" ]; then mv "$f.xml" $R/drawable/; fi
           done
           cat > settings.gradle <<'EOF'
@@ -48,7 +48,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "KinetTest"
+          rootProject.name = "Kindesk"
           include ':app'
           EOF
           cat > build.gradle <<'EOF'
@@ -66,10 +66,10 @@ jobs:
               id 'com.android.application'
           }
           android {
-              namespace 'app.kinet.test'
+              namespace 'app.kindesk'
               compileSdk 34
               defaultConfig {
-                  applicationId "app.kinet.test"
+                  applicationId "app.kindesk"
                   minSdk 26
                   targetSdk 34
                   versionCode 4
@@ -103,17 +103,17 @@ jobs:
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Name the app file
-        run: cp app/build/outputs/apk/debug/app-debug.apk Trustlink.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk Kindesk.apk
 
       - name: Publish a download page (Releases)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Trustlink - build ${{ github.run_number }}
+          name: Kindesk - build ${{ github.run_number }}
           body: |
-            Phone: download Trustlink.apk on your phone and install it (uninstall the old version first).
-            Windows: download Trustlink-Windows.zip, unzip it, open the Trustlink folder and run Trustlink.exe.
-          files: Trustlink.apk
+            Phone: download Kindesk.apk on your phone and install it (uninstall the old version first).
+            Windows: download Kindesk-Windows.zip, unzip it, open the Kindesk folder and run Kindesk.exe.
+          files: Kindesk.apk
 
   windows:
     needs: android
@@ -135,23 +135,23 @@ jobs:
           mkdir -p desk/src desk/classes desk/input
           cp SecureChannel.java Room.java RoomHub.java RoomClient.java AudioMixer.java Net.java WebSocket.java RelayLink.java Desk*.java desk/src/
           javac --release 17 -d desk/classes desk/src/*.java
-          jar --create --file desk/input/kinet-desktop.jar --main-class app.kinet.test.DeskApp -C desk/classes .
+          jar --create --file desk/input/kindesk-desktop.jar --main-class app.kindesk.DeskApp -C desk/classes .
           ICON=""
-          if [ -f trustlink.ico ]; then ICON="--icon trustlink.ico"; fi
-          jpackage --type app-image --name Trustlink \
-            --input desk/input --main-jar kinet-desktop.jar --main-class app.kinet.test.DeskApp \
-            --dest desk/out --app-version 0.4.0 --vendor Trustlink \
+          if [ -f kindesk.ico ]; then ICON="--icon kindesk.ico"; fi
+          jpackage --type app-image --name Kindesk \
+            --input desk/input --main-jar kindesk-desktop.jar --main-class app.kindesk.DeskApp \
+            --dest desk/out --app-version 0.4.0 --vendor Kindesk \
             --add-modules java.desktop,java.prefs,jdk.crypto.ec \
             --jlink-options "--strip-debug --no-header-files --no-man-pages" \
             $ICON
-          ls desk/out/Trustlink
+          ls desk/out/Kindesk
 
       - name: Zip the Windows app
         shell: pwsh
-        run: Compress-Archive -Path desk/out/Trustlink -DestinationPath Trustlink-Windows.zip
+        run: Compress-Archive -Path desk/out/Kindesk -DestinationPath Kindesk-Windows.zip
 
       - name: Add it to the download page
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          files: Trustlink-Windows.zip
+          files: Kindesk-Windows.zip

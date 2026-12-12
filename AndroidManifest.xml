@@ -3,7 +3,7 @@
 
     <!-- Needed to send the live screen to the other phone on the same Wi-Fi / hotspot -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Keeps sharing running and shows the "Trustlink is sharing" notification with a Stop button -->
+    <!-- Keeps sharing running and shows the "Kindesk is sharing" notification with a Stop button -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -26,7 +26,7 @@
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="Trustlink"
+        android:label="Kindesk"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
@@ -52,12 +52,12 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
-            <!-- Tapping a meeting invite link opens Trustlink and joins -->
+            <!-- Tapping a meeting invite link opens Kindesk and joins -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="trustlink" android:host="join" />
+                <data android:scheme="kindesk" android:host="join" />
             </intent-filter>
         </activity>
 

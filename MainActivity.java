@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -25,12 +25,12 @@ public class MainActivity extends Activity {
         col.setGravity(Gravity.CENTER_HORIZONTAL);
 
         ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_kinet_full);
+        logo.setImageResource(R.drawable.ic_kindesk_full);
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 96));
         logoLp.topMargin = Ui.dp(this, 32);
         col.addView(logo, logoLp);
 
-        TextView title = Ui.centered(this, "Trustlink", 36, Ui.INK, true);
+        TextView title = Ui.centered(this, "Kindesk", 36, Ui.INK, true);
         col.addView(title, Ui.wide(this, 16));
 
         TextView tagline = Ui.centered(this, "Secure collaboration across every device", 17, Ui.MUTED, false);

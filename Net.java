@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;

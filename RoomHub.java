@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * Members can arrive two ways:
  * - directly over the same Wi-Fi (TCP), or
- * - through the Trustlink internet server ({@link RelayLink}), from any network.
+ * - through the Kindesk internet server ({@link RelayLink}), from any network.
  *
  * Rules it enforces:
  * - Only devices that know the room code can join (every message is locked with it).
@@ -67,14 +67,14 @@ final class RoomHub implements RelayLink.HostListener {
             while (running) {
                 try {
                     Socket s = ss.accept();
-                    Thread h = new Thread(() -> serveSocket(s), "kinet-room-member");
+                    Thread h = new Thread(() -> serveSocket(s), "kindesk-room-member");
                     h.setDaemon(true);
                     h.start();
                 } catch (IOException e) {
                     if (!running) return;
                 }
             }
-        }, "kinet-room-hub");
+        }, "kindesk-room-hub");
         t.setDaemon(true);
         t.start();
     }
@@ -130,7 +130,7 @@ final class RoomHub implements RelayLink.HostListener {
             if (q != null) q.offer(new byte[0]);
             RelayLink rl = relay;
             if (rl != null) rl.kick(stream);
-        }), "kinet-room-internet-member");
+        }), "kindesk-room-internet-member");
         h.setDaemon(true);
         h.start();
     }
@@ -228,7 +228,7 @@ final class RoomHub implements RelayLink.HostListener {
                 } finally {
                     close();
                 }
-            }, "kinet-room-writer");
+            }, "kindesk-room-writer");
             t.setDaemon(true);
             t.start();
         }
@@ -281,7 +281,7 @@ final class RoomHub implements RelayLink.HostListener {
         try {
             SecureChannel channel = new SecureChannel(in, out, sealer);
             SecureChannel.Message join = channel.receive();
-            if (join.type != Room.JOIN) throw new IOException("Not a Trustlink meeting app");
+            if (join.type != Room.JOIN) throw new IOException("Not a Kindesk meeting app");
             if (members.size() >= Room.MAX_PEOPLE) {
                 channel.send(Room.NOTICE, "This meeting is full.".getBytes(StandardCharsets.UTF_8));
                 throw new IOException("Room full");
