@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -33,7 +33,7 @@ import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 
 /**
- * Kinet for Windows: start screen. Host a meeting or join one.
+ * Kindesk for Windows: start screen. Host a meeting or join one.
  *
  * Test/automation arguments (optional):
  *   --name "Lab PC"  --host  [--share]
@@ -54,7 +54,7 @@ public final class DeskApp {
     private DeskApp() {
     }
 
-    /** The Trustlink server: the built-in one, unless changed in Settings or by an invite link. */
+    /** The Kindesk server: the built-in one, unless changed in Settings or by an invite link. */
     static String savedServer() {
         try {
             String s = Preferences.userNodeForPackage(DeskApp.class).get("server", "");
@@ -162,12 +162,12 @@ public final class DeskApp {
         } catch (Exception e) {
             JOptionPane.showMessageDialog(from,
                     "Could not start a meeting on this computer.\n"
-                            + "Another Trustlink meeting may already be running.\n\n" + e.getMessage(),
-                    "Trustlink", JOptionPane.ERROR_MESSAGE);
+                            + "Another Kindesk meeting may already be running.\n\n" + e.getMessage(),
+                    "Kindesk", JOptionPane.ERROR_MESSAGE);
             return;
         }
-        System.out.println("KINET HOST CODE " + code);
-        System.out.println("KINET HOST ADDRESS " + String.join(", ", Net.localAddresses()));
+        System.out.println("KINDESK HOST CODE " + code);
+        System.out.println("KINDESK HOST ADDRESS " + String.join(", ", Net.localAddresses()));
         if (from != null) from.dispose();
         new DeskMeeting(name, "127.0.0.1", code, hub, shareNow, internet ? server : null).setVisible(true);
     }
@@ -239,7 +239,7 @@ public final class DeskApp {
         return l;
     }
 
-    /** The Kinet logo: violet rounded square, white K, teal "live" dot. */
+    /** The Kindesk logo: violet rounded square, white K, teal "live" dot. */
     static final class Logo extends JComponent {
         private final int size;
 
@@ -260,7 +260,7 @@ public final class DeskApp {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         float s = size / 200f;
         g.scale(s, s);
-        // Trustlink logo: violet tile, white shield (trust), two linked rings (connection).
+        // Kindesk logo: violet tile, white shield (trust), two linked rings (connection).
         g.setColor(VIOLET);
         g.fill(new RoundRectangle2D.Float(0, 0, 200, 200, 96, 96));
         Path2D shield = new Path2D.Float();
@@ -298,7 +298,7 @@ public final class DeskApp {
     static final class StartWindow extends JFrame {
 
         StartWindow(String defaultName) {
-            super("Trustlink");
+            super("Kindesk");
             setIconImages(logoIcons());
             setDefaultCloseOperation(EXIT_ON_CLOSE);
             setSize(460, 720);
@@ -313,7 +313,7 @@ public final class DeskApp {
             logo.setAlignmentX(0.5f);
             root.add(logo);
             root.add(Box.createVerticalStrut(12));
-            JLabel title = label("Trustlink", Font.BOLD, 34, INK);
+            JLabel title = label("Kindesk", Font.BOLD, 34, INK);
             title.setAlignmentX(0.5f);
             root.add(title);
             JLabel tag = label("Secure collaboration across every device", Font.PLAIN, 14, MUTED);
@@ -351,7 +351,7 @@ public final class DeskApp {
                 if (c == null) {
                     JOptionPane.showMessageDialog(this,
                             "Paste the invite link or type the 10-character meeting code.",
-                            "Trustlink", JOptionPane.INFORMATION_MESSAGE);
+                            "Kindesk", JOptionPane.INFORMATION_MESSAGE);
                     return;
                 }
                 String linkServer = Room.findServer(text);
@@ -364,7 +364,7 @@ public final class DeskApp {
 
             JLabel privacy = new JLabel("<html><div style='text-align:center;width:300px'>"
                     + "Works on mobile data or any Wi-Fi. Screens, cameras and voices are locked with the "
-                    + "meeting code; the Trustlink server only passes along locked data and never sees the code. "
+                    + "meeting code; the Kindesk server only passes along locked data and never sees the code. "
                     + "Nothing is recorded. Nobody can control this computer unless you click Allow.</div></html>");
             privacy.setFont(font(Font.PLAIN, 12));
             privacy.setForeground(MUTED);
@@ -378,7 +378,7 @@ public final class DeskApp {
             settings.setAlignmentX(0.5f);
             settings.addActionListener(e -> {
                 String v = (String) JOptionPane.showInputDialog(this,
-                        "Trustlink server (only change this if you run your own server):",
+                        "Kindesk server (only change this if you run your own server):",
                         "Settings", JOptionPane.PLAIN_MESSAGE, null, null, savedServer());
                 if (v != null) saveServer(v.trim().equals(Room.DEFAULT_SERVER) ? "" : v);
             });

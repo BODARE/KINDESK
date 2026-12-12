@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -87,7 +87,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
      * @param server internet server address (for joining, or for a host that allows internet joining), or null
      */
     DeskMeeting(String name, String host, String code, RoomHub hub, boolean shareNow, String server) {
-        super("Trustlink meeting");
+        super("Kindesk meeting");
         this.myName = Room.cleanName(name);
         this.code = code;
         this.hub = hub;
@@ -136,7 +136,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         JPanel brand = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         brand.setOpaque(false);
         brand.add(new DeskApp.Logo(30));
-        brand.add(DeskApp.label("Trustlink meeting", Font.BOLD, 17, DeskApp.PAPER));
+        brand.add(DeskApp.label("Kindesk meeting", Font.BOLD, 17, DeskApp.PAPER));
         brand.add(countLabel);
         header.add(brand, BorderLayout.WEST);
         if (hub != null) {
@@ -149,7 +149,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             JButton copy = DeskApp.button("Copy invite link", DeskApp.VIOLET, DeskApp.PAPER);
             final String invite = server != null && !server.trim().isEmpty()
                     ? Room.inviteText(server, code)
-                    : "Join my Trustlink meeting. Address: " + addr + "  Code: " + code;
+                    : "Join my Kindesk meeting. Address: " + addr + "  Code: " + code;
             copy.addActionListener(e -> {
                 Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(invite), null);
                 showToast("Invite link copied. Paste it in WhatsApp, email or chat.");
@@ -281,13 +281,13 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     /** Lets people on other networks join with just the code. Runs in the background. */
     private void openToInternet() {
-        internetLabel.setText("Connecting to the Trustlink server…");
+        internetLabel.setText("Connecting to the Kindesk server…");
         Thread t = new Thread(() -> {
             try {
                 hub.openToInternet(server, reason -> SwingUtilities.invokeLater(() -> {
                     if (leaving) return;
-                    internetLabel.setText("Not connected to the Trustlink server");
-                    showToast("Connection to the Trustlink server stopped: " + reason);
+                    internetLabel.setText("Not connected to the Kindesk server");
+                    showToast("Connection to the Kindesk server stopped: " + reason);
                 }));
                 SwingUtilities.invokeLater(() -> {
                     internetLabel.setText("Ready · anyone with the link or code can join");
@@ -295,11 +295,11 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
                 });
             } catch (Exception e) {
                 SwingUtilities.invokeLater(() -> {
-                    internetLabel.setText("Not connected to the Trustlink server");
-                    showToast("Could not reach the Trustlink server. Check the internet connection. " + e.getMessage());
+                    internetLabel.setText("Not connected to the Kindesk server");
+                    showToast("Could not reach the Kindesk server. Check the internet connection. " + e.getMessage());
                 });
             }
-        }, "trustlink-open-internet");
+        }, "kindesk-open-internet");
         t.setDaemon(true);
         t.start();
     }
@@ -383,7 +383,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         String msg = hub != null
                 ? "End the meeting for everyone?"
                 : "Leave this meeting?";
-        int r = JOptionPane.showConfirmDialog(this, msg, "Trustlink", JOptionPane.YES_NO_OPTION);
+        int r = JOptionPane.showConfirmDialog(this, msg, "Kindesk", JOptionPane.YES_NO_OPTION);
         if (r == JOptionPane.YES_OPTION) leave();
     }
 
@@ -549,7 +549,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
                     who + " wants to control this computer (mouse and keyboard).\n\n"
                             + "Only allow people you know and trust. You can stop at any time\n"
                             + "with the red Stop control bar at the top of your screen.",
-                    "Trustlink: remote control request", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                    "Kindesk: remote control request", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
                     null, options, options[1]);
             if (r != 0) {
                 client.replyControl(fromId, false);
@@ -611,7 +611,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             audio.stop();
             control.end();
             if (hub != null) hub.stop();
-            JOptionPane.showMessageDialog(this, reason, "Trustlink", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this, reason, "Kindesk", JOptionPane.INFORMATION_MESSAGE);
             dispose();
             new DeskApp.StartWindow(myName).setVisible(true);
         });

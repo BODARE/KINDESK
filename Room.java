@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Kinet Meetings: the shared "language" spoken by the Android and Windows apps.
+ * Kindesk Meetings: the shared "language" spoken by the Android and Windows apps.
  *
  * One device hosts a room (the hub). Everyone else connects to it. Every message is
  * locked with the room code (see {@link SecureChannel}), so only room members can
@@ -42,10 +42,13 @@ final class Room {
     static final int CAMERA_KEY = 0x40000000;
 
     /**
-     * The Trustlink internet server everyone uses by default, so nobody has to type an address.
+     * The Kindesk internet server everyone uses by default, so nobody has to type an address.
      * (Can still be changed in the app's Settings.)
      */
     static final String DEFAULT_SERVER = "https://trustlink-relay.onrender.com";
+
+    /** Where people download the Kindesk apps (newest build on GitHub Releases). */
+    static final String DOWNLOAD_URL = "https://github.com/BODARE/kinet/releases/latest";
 
     static final String KIND_ANDROID = "android";
     static final String KIND_WINDOWS = "windows";
@@ -224,7 +227,7 @@ final class Room {
         if (text == null) return null;
         String t = text.trim();
         try {
-            if (t.toLowerCase(java.util.Locale.ROOT).startsWith("trustlink://")) {
+            if (t.toLowerCase(java.util.Locale.ROOT).startsWith("kindesk://")) {
                 java.net.URI u = java.net.URI.create(t);
                 String q = u.getRawQuery();
                 if (q == null) return null;
@@ -264,7 +267,7 @@ final class Room {
     }
 
     static String inviteText(String server, String code) {
-        return "Join my Trustlink meeting:\n" + inviteLink(server, code) + "\nOr open Trustlink, tap Join and type the code: " + code;
+        return "Join my Kindesk meeting:\n" + inviteLink(server, code) + "\nOr open Kindesk, tap Join and type the code: " + code;
     }
 
     /** Keeps names short and printable. */

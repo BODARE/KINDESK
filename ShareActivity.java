@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import android.Manifest;
 import android.app.Activity;

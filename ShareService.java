@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class ShareService extends Service {
 
-    static final String ACTION_STOP = "app.kinet.test.STOP";
+    static final String ACTION_STOP = "app.kindesk.STOP";
     static final String EXTRA_RESULT_CODE = "result_code";
     static final String EXTRA_PERMISSION = "permission";
     static final String EXTRA_CODE = "code";
@@ -62,7 +62,7 @@ public class ShareService extends Service {
     static volatile String currentCode = null;
     static volatile int viewerCount = 0;
 
-    private static final String CHANNEL_ID = "kinet_sharing";
+    private static final String CHANNEL_ID = "kindesk_sharing";
     private static final int NOTIFICATION_ID = 7;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -157,7 +157,7 @@ public class ShareService extends Service {
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID, "Screen sharing", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("Shown the whole time Trustlink is sharing your screen");
+            ch.setDescription("Shown the whole time Kindesk is sharing your screen");
             nm.createNotificationChannel(ch);
         }
         PendingIntent stop = PendingIntent.getService(this, 0,
@@ -167,10 +167,10 @@ public class ShareService extends Service {
                 new Intent(this, ShareActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Action stopAction = new Notification.Action.Builder(
-                Icon.createWithResource(this, R.drawable.ic_kinet_small), "Stop sharing", stop).build();
+                Icon.createWithResource(this, R.drawable.ic_kindesk_small), "Stop sharing", stop).build();
         return new Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_kinet_small)
-                .setContentTitle("Trustlink is sharing your screen")
+                .setSmallIcon(R.drawable.ic_kindesk_small)
+                .setContentTitle("Kindesk is sharing your screen")
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -215,13 +215,13 @@ public class ShareService extends Service {
         int height = Math.max(2, (screenHeight / 2) & ~1);
         int dpi = Math.max(1, metrics.densityDpi / 2);
 
-        captureThread = new HandlerThread("kinet-capture");
+        captureThread = new HandlerThread("kindesk-capture");
         captureThread.start();
         Handler captureHandler = new Handler(captureThread.getLooper());
 
         imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
         imageReader.setOnImageAvailableListener(this::onImageAvailable, captureHandler);
-        virtualDisplay = projection.createVirtualDisplay("kinet-share", width, height, dpi,
+        virtualDisplay = projection.createVirtualDisplay("kindesk-share", width, height, dpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 imageReader.getSurface(), null, captureHandler);
     }
@@ -300,7 +300,7 @@ public class ShareService extends Service {
                     main.post(() -> status = "Could not start sharing on this network. Stop and try again.");
                 }
             }
-        }, "kinet-server");
+        }, "kindesk-server");
         t.start();
     }
 
@@ -315,7 +315,7 @@ public class ShareService extends Service {
 
                 // The first message must open correctly with our code, or the phone is turned away.
                 SecureChannel.Message hello = channel.receive();
-                if (hello.type != SecureChannel.HELLO) throw new IOException("Not a Trustlink viewer");
+                if (hello.type != SecureChannel.HELLO) throw new IOException("Not a Kindesk viewer");
                 synchronized (viewers) {
                     if (viewers.size() >= MAX_VIEWERS) throw new IOException("Session is full");
                     viewers.add(socket);
@@ -344,7 +344,7 @@ public class ShareService extends Service {
                             frameLock.notifyAll();
                         }
                     }
-                }, "kinet-viewer-in");
+                }, "kindesk-viewer-in");
                 incoming.start();
 
                 // Each viewer gets the newest picture; a slow phone simply skips pictures
@@ -376,7 +376,7 @@ public class ShareService extends Service {
                     if (running) main.post(this::refreshViewerCount);
                 }
             }
-        }, "kinet-viewer");
+        }, "kindesk-viewer");
         t.start();
     }
 

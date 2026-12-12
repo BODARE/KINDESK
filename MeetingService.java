@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -34,16 +34,16 @@ import java.nio.ByteBuffer;
  */
 public class MeetingService extends Service {
 
-    static final String ACTION_UPDATE = "app.kinet.test.MEETING_UPDATE";
-    static final String ACTION_START_SHARE = "app.kinet.test.MEETING_START_SHARE";
-    static final String ACTION_STOP_SHARE = "app.kinet.test.MEETING_STOP_SHARE";
-    static final String ACTION_STOP_ALL = "app.kinet.test.MEETING_STOP_ALL";
-    static final String ACTION_CAMERA_ON = "app.kinet.test.MEETING_CAMERA_ON";
-    static final String ACTION_CAMERA_OFF = "app.kinet.test.MEETING_CAMERA_OFF";
+    static final String ACTION_UPDATE = "app.kindesk.MEETING_UPDATE";
+    static final String ACTION_START_SHARE = "app.kindesk.MEETING_START_SHARE";
+    static final String ACTION_STOP_SHARE = "app.kindesk.MEETING_STOP_SHARE";
+    static final String ACTION_STOP_ALL = "app.kindesk.MEETING_STOP_ALL";
+    static final String ACTION_CAMERA_ON = "app.kindesk.MEETING_CAMERA_ON";
+    static final String ACTION_CAMERA_OFF = "app.kindesk.MEETING_CAMERA_OFF";
     static final String EXTRA_RESULT_CODE = "result_code";
     static final String EXTRA_PERMISSION = "permission";
 
-    private static final String CHANNEL_ID = "kinet_meeting";
+    private static final String CHANNEL_ID = "kindesk_meeting";
     private static final int NOTIFICATION_ID = 8;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -190,8 +190,8 @@ public class MeetingService extends Service {
         if (mic) sb.append(sb.length() > 0 ? " · " : "").append("Microphone on");
         String text = sb.toString();
         Notification n = new Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_kinet_small)
-                .setContentTitle("Trustlink meeting")
+                .setSmallIcon(R.drawable.ic_kindesk_small)
+                .setContentTitle("Kindesk meeting")
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -221,12 +221,12 @@ public class MeetingService extends Service {
         int height = Math.max(2, (metrics.heightPixels / 2) & ~1);
         int dpi = Math.max(1, metrics.densityDpi / 2);
 
-        captureThread = new HandlerThread("kinet-meeting-capture");
+        captureThread = new HandlerThread("kindesk-meeting-capture");
         captureThread.start();
         Handler h = new Handler(captureThread.getLooper());
         imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
         imageReader.setOnImageAvailableListener(r -> onImage(r), h);
-        virtualDisplay = projection.createVirtualDisplay("kinet-meeting", width, height, dpi,
+        virtualDisplay = projection.createVirtualDisplay("kindesk-meeting", width, height, dpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader.getSurface(), null, h);
     }
 

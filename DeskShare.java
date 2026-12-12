@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.awt.AWTException;
 import java.awt.BasicStroke;
@@ -81,7 +81,7 @@ final class DeskShare {
                     }
                 }
             }
-        }, "kinet-desk-share");
+        }, "kindesk-desk-share");
         thread.setDaemon(true);
         thread.start();
     }

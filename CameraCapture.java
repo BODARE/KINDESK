@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -54,7 +54,7 @@ final class CameraCapture {
     void start(Context context, Sink sink) {
         if (running) return;
         running = true;
-        thread = new HandlerThread("trustlink-camera");
+        thread = new HandlerThread("kindesk-camera");
         thread.start();
         handler = new Handler(thread.getLooper());
         handler.post(() -> open(context, sink));

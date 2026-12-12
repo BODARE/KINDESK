@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -128,7 +128,7 @@ final class SecureChannel {
         try {
             PBEKeySpec spec = new PBEKeySpec(
                     normalize(code).toCharArray(),
-                    "kinet-test-v1".getBytes(StandardCharsets.UTF_8),
+                    "kindesk-test-v1".getBytes(StandardCharsets.UTF_8),
                     20000,
                     128);
             byte[] raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")

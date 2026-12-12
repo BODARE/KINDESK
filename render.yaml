@@ -1,4 +1,4 @@
-# One-click setup of the Trustlink internet server on Render (free plan).
+# One-click setup of the Kindesk internet server on Render (free plan).
 # Render dashboard -> New -> Blueprint -> pick this repository.
 services:
   - type: web

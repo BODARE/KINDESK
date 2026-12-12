@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
@@ -122,7 +122,7 @@ public class ViewActivity extends Activity {
             s.setTcpNoDelay(true);
             SecureChannel ch = new SecureChannel(s.getInputStream(), s.getOutputStream(), code);
             channel = ch;
-            ch.send(SecureChannel.HELLO, "kinet-hello".getBytes(StandardCharsets.UTF_8));
+            ch.send(SecureChannel.HELLO, "kindesk-hello".getBytes(StandardCharsets.UTF_8));
             setStatus("Connected. Waiting for the screen…");
 
             while (true) {

@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import java.util.function.Consumer;
 
@@ -36,7 +36,7 @@ final class DeskAudio {
                     byte[] out = mixer.mix();
                     line.write(out, 0, out.length); // waits ~20 ms, keeping time
                 }
-            }, "kinet-desk-speaker");
+            }, "kindesk-desk-speaker");
             t.setDaemon(true);
             t.start();
             return true;
@@ -90,7 +90,7 @@ final class DeskAudio {
                         send.accept(packet);
                     }
                 }
-            }, "kinet-desk-mic");
+            }, "kindesk-desk-mic");
             t.setDaemon(true);
             t.start();
             return true;

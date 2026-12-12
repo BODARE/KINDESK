@@ -1,4 +1,4 @@
-package app.kinet.test;
+package app.kindesk;
 
 import android.content.Context;
 import android.graphics.Typeface;
@@ -10,7 +10,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Small helpers so every screen uses the same Kinet colours and shapes. */
+/** Small helpers so every screen uses the same Kindesk colours and shapes. */
 final class Ui {
 
     static final int VIOLET = 0xFF5B3DF5;
