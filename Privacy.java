@@ -13,7 +13,7 @@ final class Privacy {
                     + "messages are copied.";
 
     static final String TEXT =
-            "Kindesk (version 0.6) – privacy policy\n\n"
+            "Kindesk (version 0.7) – privacy policy\n\n"
                     + "1. What is shared\n"
                     + "Only a live picture of your screen, and only after you tap Start sharing "
                     + "and Android's own \"Start now\" button. The helper can also send pointer "
@@ -39,6 +39,10 @@ final class Privacy {
                     + "On your own device only, Kindesk keeps your scheduled meetings and a meeting history "
                     + "(meeting name, times, names of the people who were there, and counts of chats, hands and polls). "
                     + "You can delete any item or all history at any time. No analytics, no ads, no tracking.\n\n"
+                    + "4b. Meeting notes and webinars\n"
+                    + "A host or co-host can take meeting notes; everyone then sees NOTES. Notes hold live captions and "
+                    + "public chat (never private messages) with a summary made on that device only, saved in its History. "
+                    + "In a webinar, attendees cannot talk, share or show a camera, and their questions go only to the speakers.\n\n"
                     + "4a. Optional account\n"
                     + "Only if you sign in. Your email and password never leave your device: the server gets a "
                     + "one-way number and a key made from them. Your schedule and history are locked on your device "

@@ -274,7 +274,8 @@ final class DeskExtras {
                         r.add(b);
                     }
                     if (m.iAmHost()) {
-                        JButton b = small(p.cohost ? "Remove co-host" : "Make co-host");
+                        boolean web = (m.flags() & Room.F_WEBINAR) != 0;
+                        JButton b = small(web ? (p.cohost ? "Back to audience" : "Make panelist") : p.cohost ? "Remove co-host" : "Make co-host");
                         b.addActionListener(e -> m.client().hostCommand(Room.HC_COHOST, p.id, !p.cohost));
                         r.add(b);
                     }

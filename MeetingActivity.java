@@ -72,6 +72,13 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     private final Runnable captionFade = this::renderCaptions;
 
     /** In breakout rooms I only see the people in my own room. */
+    /** Tiles drawn at once; more would make a phone slow in a big meeting. */
+    static final int MAX_TILES = 24;
+
+    private static int tileScore(MeetingSession s, Room.Person p) {
+        return (p.sharing ? 8 : 0) + (p.cameraOn ? 4 : 0) + (p.host ? 2 : 0) + (p.id == s.myId ? 1 : 0);
+    }
+
     static java.util.List<Room.Person> visiblePeople(MeetingSession s) {
         if (s.roomCount() == 0) return s.people;
         java.util.List<Room.Person> out = new java.util.ArrayList<>();
@@ -395,8 +402,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         header.addView(title);
         countView = Ui.text(this, "", 13, 0xFFC9C5E8, false);
         header.addView(countView);
-        if (s.recording() || s.roomCount() > 0) {
+        if (s.recording() || s.roomCount() > 0 || s.webinar() || s.notesBeingTaken()) {
             String state = (s.recording() ? "\u25CF REC   " : "")
+                    + (s.webinar() ? "WEBINAR   " : "")
+                    + (s.notesBeingTaken() ? "NOTES   " : "")
                     + (s.roomCount() > 0 ? (s.myRoom == 0 ? "Main room" : "Breakout room " + s.myRoom) : "");
             header.addView(Ui.text(this, state.trim(), 13, s.recording() ? 0xFFFF6B6B : Ui.TEAL, true));
         }
@@ -424,6 +433,14 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             buildSpeakerView(s, gridCol, people);
             people = java.util.Collections.emptyList();
         }
+        int hidden = 0;
+        if (people.size() > MAX_TILES) {
+            // Big meeting: show the people who are sharing, on camera or the host first; the rest are in Participants.
+            List<Room.Person> sorted = new java.util.ArrayList<>(people);
+            sorted.sort((a, b) -> Integer.compare(tileScore(s, b), tileScore(s, a)));
+            hidden = sorted.size() - MAX_TILES;
+            people = sorted.subList(0, MAX_TILES);
+        }
         LinearLayout row = null;
         for (int i = 0; i < people.size(); i++) {
             if (i % 2 == 0) {
@@ -446,6 +463,11 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
             slp.leftMargin = Ui.dp(this, 4);
             row.addView(spacer, slp);
+        }
+        if (hidden > 0) {
+            TextView more = Ui.centered(this, "+" + hidden + " more people · see Participants", 14, 0xFFC9C5E8, false);
+            more.setOnClickListener(v -> openPanel(MeetingExtras.PEOPLE));
+            gridCol.addView(more, Ui.wide(this, 12));
         }
         if (s.people.isEmpty()) {
             gridCol.addView(Ui.text(this, "Connecting…", 16, 0xFFC9C5E8, false), Ui.wide(this, 24));
@@ -728,6 +750,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     private void updateCount(MeetingSession s) {
         if (countView == null) return;
         int n = s.people.size();
+        if (s.webinar()) {
+            countView.setText(n + (n == 1 ? " speaker · " : " speakers · ") + s.attendeeCount + " watching");
+            return;
+        }
         countView.setText(n == 0 ? "Connecting…" : n == 1 ? "1 person in the room" : n + " people in the room");
     }
 
@@ -748,9 +774,18 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     // ------------------------------------------------------------------ mic + share
 
+    /** Webinar attendees watch; they ask to speak by raising a hand. */
+    private boolean blockedAsAttendee(MeetingSession s) {
+        if (!s.attendee()) return false;
+        Toast.makeText(this, "In this webinar only the speakers talk and share. Raise your hand (More) to ask "
+                + "to speak, or send a question in Chat.", Toast.LENGTH_LONG).show();
+        return true;
+    }
+
     private void toggleMic() {
         MeetingSession s = MeetingSession.current;
         if (s == null) return;
+        if (!s.micOn && blockedAsAttendee(s)) return;
         if (s.micOn) {
             s.setMic(false);
             MeetingService.update(this);
@@ -772,6 +807,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     private void toggleCamera() {
         MeetingSession s = MeetingSession.current;
         if (s == null) return;
+        if (!s.cameraOn && blockedAsAttendee(s)) return;
         if (s.cameraOn) {
             startService(new Intent(this, MeetingService.class).setAction(MeetingService.ACTION_CAMERA_OFF));
             return;
@@ -794,6 +830,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     private void toggleShare() {
         MeetingSession s = MeetingSession.current;
         if (s == null) return;
+        if (!s.sharing && blockedAsAttendee(s)) return;
         if (!s.sharing && !s.canShare()) {
             Toast.makeText(this, "The host allows only hosts and co-hosts to share right now.", Toast.LENGTH_LONG).show();
             return;

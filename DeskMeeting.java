@@ -83,6 +83,10 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
     // Recording, captions and breakout rooms
     private DeskRecorder recorder;
     private final JButton recordButton = DeskApp.button("Record", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton notesButton = DeskApp.button("Notes", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton webinarButton = DeskApp.button("Webinar", DeskApp.INK_2, DeskApp.PAPER);
+    /** Webinar: how many people only watch (they are not in the people list). */
+    private volatile int attendeeCount;
     private final JButton captionsButton = DeskApp.button("Captions: on", DeskApp.INK_2, DeskApp.PAPER);
     private final JButton breakoutButton = DeskApp.button("Breakout rooms", DeskApp.INK_2, DeskApp.PAPER);
     private final JLabel recLabel = DeskApp.label(" ", Font.BOLD, 13, DeskApp.RED);
@@ -264,6 +268,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         pollButton.addActionListener(e -> pollPressed());
         fullButton.addActionListener(e -> toggleFullScreen());
         recordButton.addActionListener(e -> toggleRecording());
+        notesButton.addActionListener(e -> toggleNotes());
+        webinarButton.addActionListener(e -> toggleWebinar());
         captionsButton.addActionListener(e -> {
             showCaptions = !showCaptions;
             if (!showCaptions) captionLabel.setText(" ");
@@ -283,6 +289,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         row2.add(pollButton);
         row2.add(captionsButton);
         row2.add(recordButton);
+        row2.add(notesButton);
+        row2.add(webinarButton);
         row2.add(breakoutButton);
         row2.add(fullButton);
         row2.add(leave);
@@ -336,6 +344,13 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             if (Room.breakoutCount(flags) == 0 || p.room == myRoom) ids.add(p.id); // in breakout rooms: only my room
         }
         if (ids.isEmpty()) ids.add(-1);
+        int hidden = 0;
+        if (ids.size() > MAX_TILES) {
+            // Big meeting: people sharing, on camera or talking first; the rest are listed under People.
+            ids.sort((a, b) -> Integer.compare(tileScore(b), tileScore(a)));
+            hidden = ids.size() - MAX_TILES;
+            ids = new ArrayList<>(ids.subList(0, MAX_TILES));
+        }
         Map<Integer, Tile> keep = new LinkedHashMap<>();
         for (int id : ids) {
             Tile t = tiles.get(id);
@@ -370,10 +385,20 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             }
         }
         countLabel.setText(people.isEmpty() ? "Connecting…"
-                : people.size() == 1 ? "1 person" : people.size() + " people");
+                : webinar() ? people.size() + (people.size() == 1 ? " speaker · " : " speakers · ") + attendeeCount + " watching"
+                : (people.size() == 1 ? "1 person" : people.size() + " people") + (hidden > 0 ? " (" + hidden + " not shown)" : ""));
         grid.revalidate();
         grid.repaint();
         updateFocusBar();
+    }
+
+    /** Tiles drawn at once in a big meeting. */
+    private static final int MAX_TILES = 25;
+
+    private int tileScore(int id) {
+        Room.Person p = people.get(id);
+        if (p == null) return 0;
+        return (p.sharing ? 8 : 0) + (p.cameraOn ? 4 : 0) + (speaking.contains(id) ? 2 : 0) + (p.host ? 1 : 0);
     }
 
     /** Who gets the big picture in speaker view (the talker) or side by side (whoever shares a screen). */
@@ -473,8 +498,54 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     // ------------------------------------------------------------------ buttons
 
+    private boolean webinar() {
+        return (flags & Room.F_WEBINAR) != 0;
+    }
+
+    /** Webinar attendees watch; they ask to speak by raising a hand or sending a question. */
+    private boolean blockedAsAttendee() {
+        if (!webinar() || facade.iAmMod()) return false;
+        showToast("In this webinar only the speakers talk and share. Raise your hand or send a question in Chat.");
+        return true;
+    }
+
+    private void toggleNotes() {
+        MeetingLog l = log;
+        if (l == null) return;
+        if (l.notesOn()) {
+            l.notes(false);
+            client.setNotes(false);
+            showToast("Notes stopped. They are saved in History when the meeting ends.");
+        } else {
+            int r = JOptionPane.showConfirmDialog(this,
+                    "This computer will note what people say (from live captions) and the public chat,\n"
+                            + "and make a short summary: topics, decisions, action items and questions.\n\n"
+                            + "Everything stays on this computer and goes into History. Everyone sees NOTES.\n"
+                            + "Private messages are never noted.",
+                    "Take meeting notes?", JOptionPane.OK_CANCEL_OPTION);
+            if (r != JOptionPane.OK_OPTION) return;
+            l.notes(true);
+            client.setNotes(true);
+        }
+        updateExtraButtons();
+    }
+
+    private void toggleWebinar() {
+        if (webinar()) {
+            client.setWebinar(false);
+            return;
+        }
+        int r = JOptionPane.showConfirmDialog(this,
+                "For big audiences (up to 1,000 people).\n\nOnly you and panelists (co-hosts) talk, share and show cameras.\n"
+                        + "Everyone else watches, raises hands and sends questions that only you and the panelists see.\n"
+                        + "Make someone a panelist from People.",
+                "Turn on webinar mode?", JOptionPane.OK_CANCEL_OPTION);
+        if (r == JOptionPane.OK_OPTION) client.setWebinar(true);
+    }
+
     private void toggleMic() {
         if (myId < 0) return;
+        if (!audio.isMicOn() && blockedAsAttendee()) return;
         if (audio.isMicOn()) {
             audio.setMic(false, null);
             micButton.setText("Mic off");
@@ -497,6 +568,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             stopSharing();
             return;
         }
+        if (blockedAsAttendee()) return;
         try {
             share.start(() -> peopleCount, (preview, jpeg) -> {
                 screens.put(myId, preview);
@@ -1019,6 +1091,11 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     @Override
     public void onCaption(int fromId, boolean isFinal, String text) {
+        MeetingLog ml = log;
+        if (ml != null && isFinal) {
+            Room.Person p = people.get(fromId);
+            ml.said(p != null ? p.name : "Someone", text);
+        }
         SwingUtilities.invokeLater(() -> {
             captions.put(fromId, new String[]{text, String.valueOf(System.currentTimeMillis())});
             renderCaptions();
@@ -1097,7 +1174,17 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         boolean recording = recorder != null && recorder.isRunning();
         recordButton.setText(recording ? "Stop recording" : "Record");
         recordButton.setBackground(recording ? DeskApp.RED : DeskApp.INK_2);
-        breakoutButton.setVisible(mod);
+        MeetingLog ml = log;
+        boolean notesMine = ml != null && ml.notesOn();
+        notesButton.setVisible(mod || notesMine);
+        notesButton.setText(notesMine ? "Stop notes" : "Notes");
+        notesButton.setBackground(notesMine ? DeskApp.TEAL : DeskApp.INK_2);
+        notesButton.setForeground(notesMine ? DeskApp.INK : DeskApp.PAPER);
+        Room.Person meP = people.get(myId);
+        webinarButton.setVisible(meP != null && meP.host);
+        webinarButton.setText(webinar() ? "End webinar" : "Webinar");
+        webinarButton.setBackground(webinar() ? DeskApp.VIOLET : DeskApp.INK_2);
+        breakoutButton.setVisible(mod && !webinar());
         breakoutButton.setText(Room.breakoutCount(flags) > 0 ? "Breakout rooms (open)" : "Breakout rooms");
         captionsButton.setText(showCaptions ? "Captions: on" : "Captions: off");
     }
@@ -1118,7 +1205,13 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
     @Override
     public void onChat(int fromId, int targetId, String text) {
         MeetingLog l = log;
-        if (l != null) l.chat();
+        if (l != null) {
+            l.chat();
+            if (targetId < 0) {
+                Room.Person p = people.get(fromId);
+                l.chatLine(fromId == myId ? myName : p != null ? p.name : "Someone", text);
+            }
+        }
         if (targetId == Room.CHAT_BROADCAST) {
             SwingUtilities.invokeLater(() -> {
                 Room.Person p = people.get(fromId);
@@ -1164,6 +1257,22 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
                 rebuildGrid();
                 if (breakoutWindow != null && breakoutWindow.isVisible()) breakoutWindow.refresh();
             }
+            if ((f & Room.F_WEBINAR) != (old & Room.F_WEBINAR)) {
+                showToast((f & Room.F_WEBINAR) != 0 ? "This is now a webinar: the host and panelists speak, everyone else "
+                        + "watches and can ask questions." : "Webinar ended: everyone can talk and share again.");
+                if ((f & Room.F_WEBINAR) != 0 && !facade.iAmMod()) {
+                    if (audio.isMicOn()) toggleMic();
+                    if (share.isRunning()) stopSharing();
+                }
+            }
+            if ((f & Room.F_NOTES) != (old & Room.F_NOTES)) {
+                showToast((f & Room.F_NOTES) != 0 ? "The host is taking meeting notes (captions and public chat)."
+                        : "Meeting notes stopped.");
+            }
+            recLabel.setText(((f & Room.F_RECORDING) != 0 ? "\u25CF REC  " : "")
+                    + ((f & Room.F_WEBINAR) != 0 ? "WEBINAR  " : "") + ((f & Room.F_NOTES) != 0 ? "NOTES" : "") + " ");
+            updateExtraButtons();
+            rebuildGrid();
             if ((f & Room.F_LOCKED) != (old & Room.F_LOCKED)) {
                 showToast((f & Room.F_LOCKED) != 0 ? "The meeting is locked: nobody new can join." : "The meeting is unlocked.");
             }
@@ -1202,12 +1311,19 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
                     micButton.setBackground(DeskApp.INK_2);
                     client.sendState(share.isRunning(), false, false);
                 }
-                showToast("The host muted you. Click Mic to talk again.");
+                showToast(webinar() && !facade.iAmMod() ? "In this webinar only the speakers talk. Raise your hand to ask."
+                        : "The host muted you. Click Mic to talk again.");
             } else if (action == Room.ACT_STOP_SHARE) {
                 if (share.isRunning()) stopSharing();
                 showToast("The host stopped your screen sharing.");
             }
         });
+    }
+
+    @Override
+    public void onAttendees(int count) {
+        attendeeCount = count;
+        SwingUtilities.invokeLater(this::rebuildGrid);
     }
 
     @Override

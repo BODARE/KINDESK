@@ -38,7 +38,7 @@ final class Planner {
 
     static final int MAX_HISTORY = 500;
     static final int MAX_ATTENDEES = 300;
-    private static final int FORMAT = 1;
+    private static final int FORMAT = 2; // 2 adds meeting notes to history
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** A meeting planned for later. The code stays the same, so the link can be sent in advance. */
@@ -100,6 +100,8 @@ final class Planner {
         int hands;
         int polls;
         boolean recorded;
+        /** Meeting notes with their summary, made on this device ("" when none were taken). */
+        String notes = "";
         final List<Attendee> attendees = new ArrayList<>();
         long updated;
         boolean deleted;
@@ -347,6 +349,7 @@ final class Planner {
     synchronized void deleteVisit(Visit v) {
         v.deleted = true;
         v.attendees.clear();
+        v.notes = "";
         v.title = "";
         v.updated = System.currentTimeMillis();
     }
@@ -426,12 +429,14 @@ final class Planner {
         sb.append("Most people at once: ").append(v.peak).append('\n');
         sb.append("Chat messages: ").append(v.chats).append(" · Hands raised: ").append(v.hands)
                 .append(" · Polls: ").append(v.polls).append(v.recorded ? " · Recorded\n" : "\n");
+        if (!v.notes.isEmpty()) sb.append("Meeting notes: yes (see below)\n");
         sb.append("\nAttendance (").append(v.attendees.size()).append(" people)\n");
         SimpleDateFormat t = new SimpleDateFormat("HH:mm", Locale.getDefault());
         for (Attendee a : v.attendees) {
             sb.append("• ").append(a.name).append("  ").append(t.format(new Date(a.first))).append("–")
                     .append(t.format(new Date(a.last))).append("  (").append(duration(a.minutes())).append(")\n");
         }
+        if (!v.notes.isEmpty()) sb.append('\n').append(v.notes);
         return sb.toString();
     }
 
@@ -500,6 +505,7 @@ final class Planner {
             if (v == null) {
                 history.add(o);
             } else if (o.updated > v.updated) {
+                if (!o.deleted && o.notes.isEmpty()) o.notes = v.notes; // the box may carry fewer notes
                 history.set(history.indexOf(v), o);
             }
         }
@@ -509,6 +515,21 @@ final class Planner {
     // ------------------------------------------------------------------ saving
 
     synchronized byte[] toBytes() throws IOException {
+        return toBytes(Integer.MAX_VALUE);
+    }
+
+    /**
+     * For upload: meeting notes are kept only for the newest {@code keepNotes} meetings, so the
+     * locked box stays small. This device keeps all its notes.
+     */
+    synchronized byte[] toBytes(int keepNotes) throws IOException {
+        java.util.Set<Visit> withNotes = new java.util.HashSet<>();
+        List<Visit> sorted = new ArrayList<>(history);
+        Collections.sort(sorted, (a, b) -> Long.compare(b.joined, a.joined));
+        for (Visit v : sorted) {
+            if (withNotes.size() >= keepNotes) break;
+            if (!v.notes.isEmpty()) withNotes.add(v);
+        }
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bos);
         out.writeInt(FORMAT);
@@ -546,15 +567,31 @@ final class Planner {
                 out.writeLong(a.first);
                 out.writeLong(a.last);
             }
+            writeLong(out, withNotes.contains(v) ? v.notes : "");
         }
         out.flush();
         return bos.toByteArray();
     }
 
+    /** writeUTF is limited to 64 KB; notes can be longer. */
+    private static void writeLong(DataOutputStream out, String s) throws IOException {
+        byte[] b = (s == null ? "" : s).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        out.writeInt(b.length);
+        out.write(b);
+    }
+
+    private static String readLong(DataInputStream in) throws IOException {
+        int n = in.readInt();
+        if (n < 0 || n > 4_000_000) throw new IOException("bad data");
+        byte[] b = new byte[n];
+        in.readFully(b);
+        return new String(b, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     static Planner fromBytes(byte[] data) throws IOException {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
         int format = in.readInt();
-        if (format != FORMAT) throw new IOException("Unknown planner format");
+        if (format != 1 && format != FORMAT) throw new IOException("Unknown planner format");
         Planner p = new Planner();
         int n = in.readInt();
         if (n < 0 || n > 100_000) throw new IOException("bad data");
@@ -592,6 +629,7 @@ final class Planner {
             int a = in.readInt();
             if (a < 0 || a > 10_000) throw new IOException("bad data");
             for (int j = 0; j < a; j++) v.attendees.add(new Attendee(in.readUTF(), in.readLong(), in.readLong()));
+            if (format >= 2) v.notes = readLong(in);
             p.history.add(v);
         }
         return p;

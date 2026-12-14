@@ -1,6 +1,6 @@
 # Kindesk – Privacy Policy
 
-Version 0.6 (test version: scheduled meetings, history and optional account) · Last updated: 14 December 2026
+Version 0.7 (test version: browser join, webinars, meeting notes) · Last updated: 14 December 2026
 
 Kindesk lets one phone show its screen live to another phone, so that a person you trust can help you.
 We built it so that your data stays yours.
@@ -61,6 +61,21 @@ The app does not ask for these permissions. The microphone and camera are used o
   only while their microphone and captions are on. No sound is sent anywhere for captions; only the caption text
   goes to the people in the same meeting room.
 - **Breakout rooms:** screens, cameras, voices, chat and captions stay inside each room.
+
+## Joining from a web browser
+- The browser page locks everything with the meeting code inside your browser, just like the apps; the code is in
+  the part of the link after `#`, which browsers never send to the server.
+- Your browser asks before using the camera, microphone or screen, and they are used only while you turn them on.
+- The browser page is delivered by the Kindesk server. If you need the strongest protection, use the apps, which
+  do not depend on a page from the server.
+
+## Webinars and meeting notes
+- **Webinar:** attendees cannot talk, share or show a camera; their questions go only to the host and panelists.
+  Attendees see the speakers and a count, not each other's names.
+- **Meeting notes** are made only on the device of the host or co-host who turns them on, and everyone sees
+  **NOTES**. They contain final live captions and public chat (never private messages), with a summary worked out on
+  that device. No cloud service or AI company receives them. They are saved in that person's History and can be
+  deleted there.
 
 ## 6. Permissions the app asks for, and why
 | Permission | Why |

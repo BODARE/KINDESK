@@ -173,7 +173,7 @@ final class Account {
                 planner.merge(theirs);
                 Planner.saveShared();
             }
-            byte[] locked = lock(planner.toBytes());
+            byte[] locked = lock(planner.toBytes(15));
             Reply put = authed("PUT", locked, String.valueOf(serverVersion));
             if (put.code == 409) continue; // another device saved at the same moment: try again
             put.orFail();
@@ -382,7 +382,7 @@ final class Account {
             InputStream in = r.code >= 400 ? c.getErrorStream() : c.getInputStream();
             if (in != null) {
                 try (InputStream i = in) {
-                    r.body = readAll(i, 1 << 20);
+                    r.body = readAll(i, 3 << 20);
                 }
             }
             return r;

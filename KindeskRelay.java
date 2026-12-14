@@ -30,13 +30,14 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class KindeskRelay {
 
-    static final int MAX_MEMBERS_PER_ROOM = 100;
+    static final int MAX_MEMBERS_PER_ROOM = 1000;
     static final int MAX_ROOMS = 500;
 
     private final Map<String, RelayRoom> rooms = new ConcurrentHashMap<>();
     private final AtomicLong bytesOut = new AtomicLong();
     private final Map<Conn, Boolean> all = new ConcurrentHashMap<>();
     private final KindeskAccounts accounts = KindeskAccounts.fromEnvironment();
+    private final String webPage = loadWebPage();
 
     public static void main(String[] args) throws IOException {
         int port = 8080;
@@ -203,6 +204,8 @@ public final class KindeskRelay {
                 String path = parts.length > 1 ? parts[1] : "/";
                 if (path.startsWith("/api/")) {
                     api(s, in, head, first, path);
+                } else if (path.equals("/web") || path.startsWith("/web?") || path.startsWith("/web#")) {
+                    webResponse(s, first.startsWith("HEAD ") ? "" : webPage);
                 } else if (path.startsWith("/join")) {
                     htmlResponse(s, first.startsWith("HEAD ") ? "" : JOIN_PAGE);
                 } else {
@@ -393,6 +396,7 @@ public final class KindeskRelay {
             + "<h1>Join the meeting</h1><p>You have been invited to a Kindesk meeting.</p>"
             + "<div class=\"code\" id=\"code\">\u2014</div>"
             + "<a class=\"btn primary\" id=\"open\" href=\"#\">Open in Kindesk app</a>"
+            + "<a class=\"btn soft\" id=\"web\" href=\"/web\">Join in this browser (no app)</a>"
             + "<button class=\"soft\" id=\"copy\">Copy meeting code</button>"
             + "<p class=\"small\">On a computer: open Kindesk, click <b>Join</b> and paste this link or the code.</p>"
             + "<a class=\"btn soft\" id=\"get\" href=\"" + Room.DOWNLOAD_URL + "\" target=\"_blank\" "
@@ -405,6 +409,7 @@ public final class KindeskRelay {
             + "var a=document.getElementById('open');"
             + "if(/Android/i.test(navigator.userAgent)){a.href='intent://join?code='+encodeURIComponent(c)+'&server='"
             + "+encodeURIComponent(host)+'#Intent;scheme=kindesk;package=app.kindesk;end';}else{a.href=deep;}"
+            + "document.getElementById('web').href='/web#'+encodeURIComponent(c);"
             + "document.getElementById('copy').onclick=function(){if(navigator.clipboard){navigator.clipboard.writeText(c);}"
             + "this.textContent='Code copied';};</script></body></html>";
 
@@ -464,6 +469,56 @@ public final class KindeskRelay {
                     + r.body.length + (r.version >= 0 ? "\r\nX-Version: " + r.version : "")
                     + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             out.write(r.body);
+            out.flush();
+        } catch (IOException ignored) {
+            // Ignore.
+        } finally {
+            closeQuietly(s);
+        }
+    }
+
+    /** The browser meeting page (web.html), read once at start. */
+    static String loadWebPage() {
+        String[] places = {System.getenv("KINDESK_WEB"), "web.html", "/app/web.html"};
+        for (String p : places) {
+            if (p == null || p.isEmpty()) continue;
+            try {
+                java.nio.file.Path path = java.nio.file.Paths.get(p);
+                if (java.nio.file.Files.isRegularFile(path)) {
+                    return new String(java.nio.file.Files.readAllBytes(path), StandardCharsets.UTF_8);
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // Try the next place.
+            }
+        }
+        try (InputStream in = KindeskRelay.class.getResourceAsStream("web.html")) {
+            if (in != null) {
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                return b.toString("UTF-8");
+            }
+        } catch (IOException ignored) {
+            // Not bundled.
+        }
+        return "<!DOCTYPE html><p>The browser meeting page is not installed on this server.</p>";
+    }
+
+    /** The browser page, with rules that let it use only this server, the camera and the microphone. */
+    private static void webResponse(Socket s, String body) {
+        try {
+            byte[] b = body.getBytes(StandardCharsets.UTF_8);
+            OutputStream out = s.getOutputStream();
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + b.length
+                    + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff"
+                    + "\r\nX-Frame-Options: DENY"
+                    + "\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';"
+                    + " img-src 'self' blob: data:; media-src blob:; connect-src 'self' wss: ws:; base-uri 'none';"
+                    + " form-action 'none'; frame-ancestors 'none'"
+                    + "\r\nPermissions-Policy: camera=(self), microphone=(self), display-capture=(self)"
+                    + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(b);
             out.flush();
         } catch (IOException ignored) {
             // Ignore.

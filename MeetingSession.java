@@ -103,6 +103,8 @@ final class MeetingSession implements RoomClient.Listener {
     private volatile CaptionEngine captionEngine;
     private long lastPartialSent;
     volatile int myRoom;
+    /** Webinar: how many people only watch (they are not in the people list). */
+    volatile int attendeeCount;
     /** This person's meeting history (on this device only). Starts once actually in the meeting. */
     private volatile MeetingLog log;
 
@@ -455,6 +457,43 @@ final class MeetingSession implements RoomClient.Listener {
         return flag(Room.F_RECORDING);
     }
 
+    /** Webinar mode: only the host and panelists talk and share; the rest watch. */
+    boolean webinar() {
+        return flag(Room.F_WEBINAR);
+    }
+
+    /** I am in the audience of a webinar (not the host or a panelist). */
+    boolean attendee() {
+        return webinar() && !amMod();
+    }
+
+    boolean notesBeingTaken() {
+        return flag(Room.F_NOTES);
+    }
+
+    /** Am I the one taking notes on this phone? */
+    boolean myNotesOn() {
+        MeetingLog l = log;
+        return l != null && l.notesOn();
+    }
+
+    /** Host or co-host: start or stop taking notes on this phone. Everyone is told. */
+    void setMyNotes(boolean on) {
+        MeetingLog l = log;
+        if (l == null) return;
+        l.notes(on);
+        client.setNotes(on);
+    }
+
+    String notesSoFar() {
+        MeetingLog l = log;
+        return l == null ? null : l.notesText();
+    }
+
+    void setWebinar(boolean on) {
+        client.setWebinar(on);
+    }
+
     int roomCount() {
         return Room.breakoutCount(roomFlags);
     }
@@ -481,6 +520,10 @@ final class MeetingSession implements RoomClient.Listener {
                 if (!isFinal && now - lastPartialSent < 300) return;
                 lastPartialSent = now;
                 client.sendCaption(text, isFinal);
+                if (isFinal) {
+                    MeetingLog l = log;
+                    if (l != null) l.said(myName, text);
+                }
                 captions.put(myId, new String[]{text, String.valueOf(now)});
                 Ui u = ui;
                 if (u != null) u.captionsChanged();
@@ -581,7 +624,10 @@ final class MeetingSession implements RoomClient.Listener {
         }
         chat.add(new ChatLine(fromId, targetId, nameOf(fromId), text));
         MeetingLog l = log;
-        if (l != null) l.chat();
+        if (l != null) {
+            l.chat();
+            if (targetId < 0) l.chatLine(nameOf(fromId), text);
+        }
         while (chat.size() > 300) chat.remove(0);
         if (fromId != myId) {
             unreadChat++;
@@ -594,6 +640,10 @@ final class MeetingSession implements RoomClient.Listener {
 
     @Override
     public void onCaption(int fromId, boolean isFinal, String text) {
+        if (isFinal) {
+            MeetingLog l = log;
+            if (l != null) l.said(nameOf(fromId), text);
+        }
         captions.put(fromId, new String[]{text, String.valueOf(System.currentTimeMillis())});
         Ui u = ui;
         if (u != null) u.captionsChanged();
@@ -614,6 +664,12 @@ final class MeetingSession implements RoomClient.Listener {
         String note = null;
         if ((flags & Room.F_RECORDING) != (before & Room.F_RECORDING)) {
             note = (flags & Room.F_RECORDING) != 0 ? "This meeting is being recorded." : "Recording stopped.";
+        } else if ((flags & Room.F_WEBINAR) != (before & Room.F_WEBINAR)) {
+            note = (flags & Room.F_WEBINAR) != 0 ? "This is now a webinar: the host and panelists speak, everyone else "
+                    + "watches and can ask questions in chat." : "Webinar ended: everyone can talk and share again.";
+        } else if ((flags & Room.F_NOTES) != (before & Room.F_NOTES)) {
+            note = (flags & Room.F_NOTES) != 0 ? "The host is taking meeting notes (captions and public chat) on their device."
+                    : "Meeting notes stopped.";
         } else if (Room.breakoutCount(flags) != Room.breakoutCount(before)) {
             note = Room.breakoutCount(flags) > 0 ? "Breakout rooms are open." : "Breakout rooms are closed.";
         } else if ((flags & Room.F_CHAT_LOCKED) != (before & Room.F_CHAT_LOCKED)) {
@@ -640,7 +696,14 @@ final class MeetingSession implements RoomClient.Listener {
                 setMic(false);
                 MeetingService.update(app);
             }
-            extras("The host muted you. Tap Mic to talk again.");
+            extras(attendee() ? "In this webinar only the speakers talk. Raise your hand to ask to speak."
+                    : "The host muted you. Tap Mic to talk again.");
+        } else if (action == Room.ACT_CAMERA_OFF) {
+            if (cameraOn) {
+                app.startService(new android.content.Intent(app, MeetingService.class)
+                        .setAction(MeetingService.ACTION_CAMERA_OFF));
+            }
+            extras(webinar() ? "In this webinar only the speakers show their camera." : "The host turned your camera off.");
         } else if (action == Room.ACT_STOP_SHARE) {
             if (sharing) {
                 app.startService(new android.content.Intent(app, MeetingService.class)
@@ -648,6 +711,13 @@ final class MeetingSession implements RoomClient.Listener {
             }
             extras("The host stopped your screen sharing.");
         }
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    @Override
+    public void onAttendees(int count) {
+        attendeeCount = count;
         Ui u = ui;
         if (u != null) u.refresh();
     }
