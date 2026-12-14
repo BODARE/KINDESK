@@ -30,7 +30,10 @@ jobs:
           if [ -f AndroidManifest.xml ]; then mv AndroidManifest.xml app/src/main/; fi
           if [ -f colors.xml ]; then mv colors.xml $R/values/; fi
           if [ -f strings.xml ]; then mv strings.xml $R/values/; fi
+          if [ -f strings-hi.xml ]; then mkdir -p $R/values-hi && mv strings-hi.xml $R/values-hi/strings.xml; fi
+          if [ -f strings-mr.xml ]; then mkdir -p $R/values-mr && mv strings-mr.xml $R/values-mr/strings.xml; fi
           if [ -f kindesk_accessibility.xml ]; then mv kindesk_accessibility.xml $R/xml/; fi
+          if [ -f kindesk_no_backup.xml ]; then mv kindesk_no_backup.xml $R/xml/; fi
           if [ -f ic_launcher.xml ]; then mv ic_launcher.xml $R/mipmap-anydpi-v26/; fi
           # App icons (PNG pictures of the Kindesk "K" logo)
           for f in ic_kindesk_full ic_kindesk_small ic_launcher_fg; do
@@ -57,7 +60,7 @@ jobs:
           EOF
           cat > build.gradle <<'EOF'
           plugins {
-              id 'com.android.application' version '8.5.2' apply false
+              id 'com.android.application' version '8.10.1' apply false
           }
           EOF
           cat > gradle.properties <<'EOF'
@@ -69,15 +72,39 @@ jobs:
           plugins {
               id 'com.android.application'
           }
+          def ks = System.getenv('KINDESK_KEYSTORE_FILE')
           android {
               namespace 'app.kindesk'
-              compileSdk 34
+              compileSdk 36
               defaultConfig {
                   applicationId "app.kindesk"
                   minSdk 26
-                  targetSdk 34
-                  versionCode 8
-                  versionName "0.8-remote-help"
+                  targetSdk 36
+                  versionCode ((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int) + 100
+                  versionName "1.0." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+              }
+              signingConfigs {
+                  release {
+                      if (ks != null && new File(ks).exists()) {
+                          // The fixed Kindesk key (from the repository's secrets): updates install over old versions.
+                          storeFile file(ks)
+                          storePassword System.getenv('KINDESK_KEYSTORE_PASSWORD')
+                          keyAlias System.getenv('KINDESK_KEY_ALIAS') ?: 'kindesk'
+                          keyPassword System.getenv('KINDESK_KEY_PASSWORD') ?: System.getenv('KINDESK_KEYSTORE_PASSWORD')
+                      } else {
+                          // No key added yet: sign with the build machine's test key so the app still installs.
+                          storeFile file(System.getProperty('user.home') + '/.android/debug.keystore')
+                          storePassword 'android'
+                          keyAlias 'androiddebugkey'
+                          keyPassword 'android'
+                      }
+                  }
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.release
+                  }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -101,13 +128,36 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
 
-      - name: Build the Android app
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Prepare the signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KINDESK_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/kindesk.jks
+            echo "KINDESK_KEYSTORE_FILE=$RUNNER_TEMP/kindesk.jks" >> $GITHUB_ENV
+            echo "Signing with the fixed Kindesk key."
+          else
+            echo "::warning::No KINDESK_KEYSTORE_BASE64 secret: signing with a test key (fine for GitHub downloads, not for Play Store)."
+          fi
 
-      - name: Name the app file
-        run: cp app/build/outputs/apk/debug/app-debug.apk Kindesk.apk
+      - name: Build the Android app (APK for phones, AAB for Play Store)
+        env:
+          KINDESK_KEYSTORE_PASSWORD: ${{ secrets.KINDESK_KEYSTORE_PASSWORD }}
+          KINDESK_KEY_PASSWORD: ${{ secrets.KINDESK_KEY_PASSWORD }}
+          KINDESK_KEY_ALIAS: ${{ secrets.KINDESK_KEY_ALIAS }}
+        run: gradle assembleRelease bundleRelease --no-daemon --stacktrace
+
+      - name: Name the app files
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Kindesk.apk
+          cp app/build/outputs/bundle/release/app-release.aab Kindesk-PlayStore.aab
 
       - name: Publish a download page (Releases)
         uses: softprops/action-gh-release@v2
@@ -115,9 +165,13 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Kindesk - build ${{ github.run_number }}
           body: |
-            Phone: download Kindesk.apk on your phone and install it (uninstall the old version first).
-            Windows: download Kindesk-Windows.zip, unzip it, open the Kindesk folder and run Kindesk.exe.
-          files: Kindesk.apk
+            Phone: download Kindesk.apk on your phone and install it.
+            Windows: download Kindesk-Setup.exe (installer) or Kindesk-Windows.zip (unzip and run Kindesk.exe).
+            iPhone / any computer: open https://trustlink-relay.onrender.com/web in the browser.
+            Play Store: upload Kindesk-PlayStore.aab in Google Play Console.
+          files: |
+            Kindesk.apk
+            Kindesk-PlayStore.aab
 
   windows:
     needs: android
@@ -146,7 +200,7 @@ jobs:
           if [ -f kindesk.ico ]; then ICON="--icon kindesk.ico"; fi
           jpackage --type app-image --name Kindesk \
             --input desk/input --main-jar kindesk-desktop.jar --main-class app.kindesk.DeskApp \
-            --dest desk/out --app-version 0.4.0 --vendor Kindesk \
+            --dest desk/out --app-version 1.0.${{ github.run_number }} --vendor Kindesk \
             --add-modules java.desktop,java.prefs,jdk.crypto.ec \
             --jlink-options "--strip-debug --no-header-files --no-man-pages" \
             $ICON
@@ -156,8 +210,29 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path desk/out/Kindesk -DestinationPath Kindesk-Windows.zip
 
-      - name: Add it to the download page
+      - name: Make a Windows installer (Start menu and desktop shortcut)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -e
+          if ! command -v candle.exe >/dev/null 2>&1; then
+            choco install wixtoolset --version 3.14.1 -y --no-progress
+            export PATH="$PATH:/c/Program Files (x86)/WiX Toolset v3.14/bin"
+          fi
+          ICON=""
+          if [ -f kindesk.ico ]; then ICON="--icon kindesk.ico"; fi
+          jpackage --type exe --name Kindesk --app-image desk/out/Kindesk --dest desk/setup \
+            --app-version 1.0.${{ github.run_number }} --vendor Kindesk --description "Kindesk meetings and remote help" \
+            --win-menu --win-shortcut --win-dir-chooser --win-per-user-install \
+            --win-upgrade-uuid 5b1c2b4e-7d1a-4c55-9a52-6b2be0c0ffee
+          cp desk/setup/*.exe Kindesk-Setup.exe
+          ls -la Kindesk-Setup.exe
+
+      - name: Add them to the download page
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          files: Kindesk-Windows.zip
+          fail_on_unmatched_files: false
+          files: |
+            Kindesk-Windows.zip
+            Kindesk-Setup.exe

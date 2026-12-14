@@ -94,6 +94,7 @@ public class ShareActivity extends Activity {
 
         scroll.addView(col);
         setContentView(scroll);
+        Ui.fitSystemBars(this, Ui.PAPER);
     }
 
     private void styleBox(TextView t) {

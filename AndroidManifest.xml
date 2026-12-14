@@ -26,6 +26,8 @@
 
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false"
+        android:dataExtractionRules="@xml/kindesk_no_backup"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

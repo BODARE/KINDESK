@@ -146,11 +146,13 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Lang.init(this);
         // Screens of other people are private: block screenshots of this page.
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         setContentView(root);
+        Ui.fitSystemBars(this, Ui.INK);
         readInviteLink(getIntent());
     }
 
@@ -258,16 +260,16 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         scroll.setBackgroundColor(Ui.PAPER);
         LinearLayout col = Ui.column(this);
 
-        col.addView(Ui.text(this, "Kindesk Meetings", 28, Ui.INK, true));
-        col.addView(Ui.text(this, "Works on mobile data or any Wi-Fi. No address needed: "
-                + "just share the link or the code.", 15, Ui.MUTED, false), Ui.wide(this, 6));
+        col.addView(Ui.text(this, Lang.t("Kindesk Meetings"), 28, Ui.INK, true));
+        col.addView(Ui.text(this, Lang.t("Works on mobile data or any Wi-Fi. No address needed: "
+                + "just share the link or the code."), 15, Ui.MUTED, false), Ui.wide(this, 6));
 
-        col.addView(Ui.text(this, "YOUR NAME", 13, Ui.VIOLET, true), Ui.wide(this, 22));
-        EditText name = Ui.input(this, "Your name", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        col.addView(Ui.text(this, Lang.t("YOUR NAME"), 13, Ui.VIOLET, true), Ui.wide(this, 22));
+        EditText name = Ui.input(this, Lang.t("Your name"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         name.setText(savedName());
         col.addView(name, Ui.wide(this, 4));
 
-        Button create = Ui.button(this, "Create meeting", true);
+        Button create = Ui.button(this, Lang.t("Create meeting"), true);
         create.setOnClickListener(v -> {
             saveName(name.getText().toString());
             try {
@@ -281,12 +283,12 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         });
         col.addView(create, Ui.wide(this, 18));
 
-        col.addView(Ui.text(this, "JOIN A MEETING", 13, Ui.VIOLET, true), Ui.wide(this, 28));
-        EditText code = Ui.input(this, "Paste the link or type the code",
+        col.addView(Ui.text(this, Lang.t("JOIN A MEETING"), 13, Ui.VIOLET, true), Ui.wide(this, 28));
+        EditText code = Ui.input(this, Lang.t("Paste the link or type the code"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         if (pendingCode != null) code.setText(pendingCode);
         col.addView(code, Ui.wide(this, 4));
-        Button join = Ui.button(this, "Join meeting", false);
+        Button join = Ui.button(this, Lang.t("Join meeting"), false);
         join.setOnClickListener(v -> joinFrom(name.getText().toString(), code.getText().toString()));
         col.addView(join, Ui.wide(this, 12));
 
@@ -298,7 +300,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         note.setPadding(p, p, p, p);
         col.addView(note, Ui.wide(this, 28));
 
-        Button settings = Ui.button(this, "Settings", false);
+        Button settings = Ui.button(this, Lang.t("Settings"), false);
         settings.setOnClickListener(v -> showSettings());
         col.addView(settings, Ui.wide(this, 16));
 
@@ -309,7 +311,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         if (pendingGetHelp) {
             pendingGetHelp = false;
             if (savedName().isEmpty()) {
-                Toast.makeText(this, "Type your name first, then tap Get help again.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Lang.t("Type your name first, then tap Get help again."), Toast.LENGTH_LONG).show();
             } else {
                 startGetHelp(savedName());
                 return;
@@ -352,12 +354,12 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             showMeeting();
             toggleShare(); // Android asks once: "Start now"
             new AlertDialog.Builder(this)
-                    .setTitle("Read this code to your helper")
-                    .setMessage(s.code + "\n\nThey open Kindesk, tap Join and type it. When they ask to control "
-                            + "your phone, you will see their name and can tap Allow.\n\nOnly give this code to "
-                            + "family or someone you know well. A bank, police or company will never ask for it.")
-                    .setPositiveButton("OK", null)
-                    .setNeutralButton("Send link", (d, w) -> shareInvite(s))
+                    .setTitle(Lang.t("Read this code to your helper"))
+                    .setMessage(s.code + "\n\n" + Lang.t("They open Kindesk, tap Join and type it. When they ask to control your "
+                            + "phone, you will see their name and can tap Allow.\n\nOnly give this code to family or "
+                            + "someone you know well. A bank, police or company will never ask for it."))
+                    .setPositiveButton(Lang.t("OK"), null)
+                    .setNeutralButton(Lang.t("Send link"), (d, w) -> shareInvite(s))
                     .show();
         } catch (IOException e) {
             Toast.makeText(this, "Could not start on this phone.", Toast.LENGTH_LONG).show();
@@ -367,21 +369,20 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     @Override
     public void needControlSetup(String name) {
         runOnUiThread(() -> new AlertDialog.Builder(this)
-                .setTitle("Switch on remote help (one time)")
-                .setMessage((name != null ? name + " wants to help by controlling this phone.\n\n" : "")
-                        + "Android needs one switch so a helper can tap and type for you:\n\n"
-                        + "1. Tap Open settings.\n2. Tap Installed apps (or Downloaded apps).\n"
-                        + "3. Tap Kindesk remote help and switch it on.\n4. Come back to Kindesk.\n\n"
-                        + "Your helper can still only control the phone after you tap Allow each time, and "
-                        + "banking, UPI and password screens stay hidden from them.")
-                .setPositiveButton("Open settings", (d, w) -> {
+                .setTitle(Lang.t("Switch on remote help (one time)"))
+                .setMessage((name != null ? Lang.t("{name} wants to help by controlling this phone.", name) + "\n\n" : "")
+                        + Lang.t("Android needs one switch so a helper can tap and type for you:\n\n1. Tap Open settings.\n"
+                        + "2. Tap Installed apps (or Downloaded apps).\n3. Tap Kindesk remote help and switch it on.\n"
+                        + "4. Come back to Kindesk.\n\nYour helper can still only control the phone after you tap Allow each "
+                        + "time, and banking, UPI and password screens stay hidden from them."))
+                .setPositiveButton(Lang.t("Open settings"), (d, w) -> {
                     try {
                         startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
                     } catch (RuntimeException e) {
                         Toast.makeText(this, "Open Settings → Accessibility → Kindesk remote help.", Toast.LENGTH_LONG).show();
                     }
                 })
-                .setNegativeButton("Not now", null)
+                .setNegativeButton(Lang.t("Not now"), null)
                 .show());
     }
 
@@ -391,25 +392,24 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             MeetingSession s = MeetingSession.current;
             if (s == null) return;
             AlertDialog d = new AlertDialog.Builder(this)
-                    .setTitle(name + " wants to control this phone")
-                    .setMessage("If you allow, " + name + " can see your screen and tap, swipe and type on it. "
-                            + "A red bar with Stop stays on top while they help.\n\n"
-                            + "\u26A0 Never allow someone who called you saying they are from a bank, police, "
-                            + "a courier, a phone company or the government. That is a scam.\n\n"
-                            + "Banking, UPI and password screens stay hidden from them.")
-                    .setNegativeButton("Don't allow", (x, w) -> s.refuseControl(fromId))
-                    .setPositiveButton("Allow", (x, w) -> s.allowControl(fromId))
+                    .setTitle(Lang.t("{name} wants to control this phone", name))
+                    .setMessage(Lang.t("If you allow, {name} can see your screen and tap, swipe and type on it. A red bar with Stop "
+                            + "stays on top while they help.\n\n\u26A0 Never allow someone who called you saying they are "
+                            + "from a bank, police, a courier, a phone company or the government. That is a scam.\n\n"
+                            + "Banking, UPI and password screens stay hidden from them.", name))
+                    .setNegativeButton(Lang.t("Don't allow"), (x, w) -> s.refuseControl(fromId))
+                    .setPositiveButton(Lang.t("Allow"), (x, w) -> s.allowControl(fromId))
                     .setCancelable(false)
                     .show();
             // A short wait before Allow works, so nobody is rushed into it.
             Button allow = d.getButton(AlertDialog.BUTTON_POSITIVE);
             if (allow != null) {
                 allow.setEnabled(false);
-                allow.setText("Allow (3)");
+                allow.setText(Lang.t("Allow") + " (3)");
                 for (int i = 1; i <= 3; i++) {
                     final int left = 3 - i;
                     allow.postDelayed(() -> {
-                        allow.setText(left == 0 ? "Allow" : "Allow (" + left + ")");
+                        allow.setText(left == 0 ? Lang.t("Allow") : Lang.t("Allow") + " (" + left + ")");
                         if (left == 0) allow.setEnabled(true);
                     }, i * 1000L);
                 }
@@ -420,15 +420,15 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     /** After the owner stopped control: was that person genuine? */
     private void askAfterControl(int id, String name) {
         new AlertDialog.Builder(this)
-                .setTitle("Control stopped")
-                .setMessage("Was " + name + " someone you know?\n\nIf they said they were from a bank, police, a "
-                        + "courier or a company, it is likely a scam. Report it and call the cyber fraud helpline 1930 "
-                        + "or visit cybercrime.gov.in. If money was taken, call your bank at once.")
-                .setPositiveButton("Yes, all fine", null)
-                .setNegativeButton("Report and remove", (d, w) -> {
+                .setTitle(Lang.t("Control stopped"))
+                .setMessage(Lang.t("Was {name} someone you know?\n\nIf they said they were from a bank, police, a courier or a "
+                        + "company, it is likely a scam. Report it and call the cyber fraud helpline 1930 or visit "
+                        + "cybercrime.gov.in. If money was taken, call your bank at once.", name))
+                .setPositiveButton(Lang.t("Yes, all fine"), null)
+                .setNegativeButton(Lang.t("Report and remove"), (d, w) -> {
                     MeetingSession s = MeetingSession.current;
                     if (s != null) s.reportHelper(id, name);
-                    Toast.makeText(this, "Removed. Call 1930 to report cyber fraud.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, Lang.t("Removed. Call 1930 to report cyber fraud."), Toast.LENGTH_LONG).show();
                 })
                 .show();
     }
@@ -751,13 +751,13 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         int pad = Ui.dp(this, 10);
         bar.setPadding(pad, pad, pad, pad);
-        micButton = Ui.button(this, s.micOn ? "Mic on" : "Mic off", s.micOn);
+        micButton = Ui.button(this, Lang.t(s.micOn ? "Mic on" : "Mic off"), s.micOn);
         micButton.setOnClickListener(v -> toggleMic());
-        shareButton = Ui.button(this, s.sharing ? "Stop share" : "Share", !s.sharing);
+        shareButton = Ui.button(this, Lang.t(s.sharing ? "Stop share" : "Share"), !s.sharing);
         shareButton.setOnClickListener(v -> toggleShare());
-        cameraButton = Ui.button(this, s.cameraOn ? "Cam on" : "Camera", !s.cameraOn);
+        cameraButton = Ui.button(this, Lang.t(s.cameraOn ? "Cam on" : "Camera"), !s.cameraOn);
         cameraButton.setOnClickListener(v -> toggleCamera());
-        Button leave = Ui.button(this, s.isHost ? "End" : "Leave", false);
+        Button leave = Ui.button(this, Lang.t(s.isHost ? "End" : "Leave"), false);
         leave.setTextColor(0xFFD93A3A);
         leave.setOnClickListener(v -> confirmLeave());
         moreButton = Ui.button(this, moreLabel(s), false);
@@ -795,7 +795,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setPadding(pad, pad, pad, pad);
-        Button back = Ui.button(this, "All screens", false);
+        Button back = Ui.button(this, Lang.t("All screens"), false);
         back.setOnClickListener(v -> {
             focusId = -1;
             showMeeting();
@@ -834,7 +834,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         boolean controllable = (Room.KIND_WINDOWS.equals(p.kind) || p.isPhone()) && p.id != s.myId;
         boolean inControl = s.controlling.contains(p.id);
         focusControl.setVisibility(controllable ? View.VISIBLE : View.GONE);
-        focusControl.setText(inControl ? "Stop control" : "Control");
+        focusControl.setText(Lang.t(inControl ? "Stop control" : "Control"));
         focusTitle.setText(p.name + (inControl ? (p.isPhone() ? "\nTap, swipe and type" : "\nTap the screen to click") : ""));
         if (phoneKeys != null) phoneKeys.setVisibility(inControl && p.isPhone() ? View.VISIBLE : View.GONE);
     }
@@ -864,7 +864,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         int p = Ui.dp(this, 6);
         bar.setPadding(p, p, p, 0);
-        String[] labels = {"Back", "Home", "Apps", "Type…"};
+        String[] labels = {Lang.t("Back"), Lang.t("Home"), Lang.t("Apps"), Lang.t("Type…")};
         for (int i = 0; i < labels.length; i++) {
             Button b = Ui.button(this, labels[i], i == 3);
             b.setTextSize(13);
@@ -1076,9 +1076,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     }
 
     private void refreshButtons(MeetingSession s) {
-        if (micButton != null) micButton.setText(s.micOn ? "Mic on" : "Mic off");
-        if (shareButton != null) shareButton.setText(s.sharing ? "Stop share" : "Share");
-        if (cameraButton != null) cameraButton.setText(s.cameraOn ? "Cam on" : "Camera");
+        if (micButton != null) micButton.setText(Lang.t(s.micOn ? "Mic on" : "Mic off"));
+        if (shareButton != null) shareButton.setText(Lang.t(s.sharing ? "Stop share" : "Share"));
+        if (cameraButton != null) cameraButton.setText(Lang.t(s.cameraOn ? "Cam on" : "Camera"));
     }
 
     private void confirmLeave() {

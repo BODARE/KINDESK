@@ -8,7 +8,7 @@ RUN mkdir out && javac -d out *.java
 FROM eclipse-temurin:17-jre
 WORKDIR /app
 COPY --from=build /src/out /app/classes
-COPY web.html /app/web.html
+COPY web.html web-delete.html PRIVACY_POLICY.md icon-192.png icon-512.png /app/
 ENV PORT=8080
 EXPOSE 8080
 CMD ["java", "-Xmx256m", "-cp", "/app/classes", "app.kindesk.KindeskRelay"]

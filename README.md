@@ -1,4 +1,4 @@
-# Kindesk (version 0.8 – Remote help on phones)
+# Kindesk (version 1.0)
 
 Private screen sharing, camera, meetings and remote help for **Android phones and Windows computers**,
 on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encrypted with a one-time room code.
@@ -46,8 +46,10 @@ For a permanent store, use a paid Render plan with a disk and set `KINDESK_DATA`
 ## Step 2: get the apps
 **Download from GitHub:** https://github.com/BODARE/kinet/releases/latest (newest build; the invite-link page
 also sends people without the app here).
-- **Kindesk.apk** for Android (uninstall the old version first).
-- **Kindesk-Windows.zip** → unzip → **Kindesk.exe**.
+- **Kindesk.apk** for Android phones.
+- **Kindesk-Setup.exe** for Windows (installs with a Start menu shortcut), or **Kindesk-Windows.zip** → unzip → **Kindesk.exe**.
+- **Kindesk-PlayStore.aab** is the file for Google Play.
+- **iPhone / iPad:** open `https://trustlink-relay.onrender.com/web` in Safari → Share → Add to Home Screen.
 
 ## How to use
 Works on **mobile data or any Wi-Fi**: no IP address and no Wi-Fi setup needed.
@@ -75,7 +77,11 @@ Works on **mobile data or any Wi-Fi**: no IP address and no Wi-Fi setup needed.
    red bar to end it.
 10. **Help many phones:** create a meeting, everyone joins and shares their screen; tap a phone's tile and **Control**.
 
-## Limits of version 0.8
+11. **Language:** on the home screen tap **Language** and pick English, हिंदी or मराठी.
+
+**Publishing:** see `PLAY_STORE.md` for the Play Store, Windows installer and iPhone steps.
+
+## Limits of version 1.0
 - An internet connection (mobile data or Wi-Fi) is needed on every device.
 - Windows cannot send its camera yet (it can see everyone else's).
 - Invite links open the app on Android; on Windows, paste the link into Join.

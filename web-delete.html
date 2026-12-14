@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Delete your Kindesk account</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#14112E;color:#14112E;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+.card{background:#F7F6FB;border-radius:24px;padding:28px 24px;max-width:440px;width:100%}
+h1{font-size:24px;margin:0 0 8px}p,li{color:#4B4766;line-height:1.5}
+label{display:block;font-weight:700;color:#6B2BE0;font-size:13px;margin-top:14px}
+input{width:100%;box-sizing:border-box;padding:13px;border:1px solid #D8D4EC;border-radius:12px;font-size:16px;margin-top:4px}
+button{width:100%;border:0;border-radius:14px;padding:15px;font-size:17px;font-weight:700;margin-top:18px;background:#D93A3A;color:#fff;cursor:pointer}
+button:disabled{opacity:.6}#msg{font-weight:600;margin-top:14px;min-height:22px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Delete your Kindesk account</h1>
+  <p>This removes your account and its saved (locked) schedule and history from the Kindesk server. Meetings and
+    history saved on your own phone or computer stay there until you delete them in the app.</p>
+  <p>You can also do this in the app: <b>Schedule, history &amp; account → Account → Delete my account</b>.</p>
+  <p>Your email and password are used only inside this page, the same way the app uses them; they are not sent
+    to the server.</p>
+  <label for="email">Email</label><input id="email" type="email" autocomplete="username">
+  <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+  <button id="go">Delete my account</button>
+  <div id="msg"></div>
+</div>
+<script>
+"use strict";
+const enc = new TextEncoder();
+const hex = b => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, "0")).join("");
+async function stretch(pw, purpose, email) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({name:"PBKDF2", hash:"SHA-256", salt:enc.encode("kindesk-" + purpose + ":" + email), iterations:120000}, base, 256));
+}
+async function post(path, body, token) {
+  const h = {"Content-Type":"application/x-www-form-urlencoded"};
+  if (token) h["Authorization"] = "Bearer " + token;
+  const r = await fetch(path, {method:"POST", headers:h, body});
+  return {ok:r.ok, text:(await r.text()).trim()};
+}
+document.getElementById("go").onclick = async () => {
+  const msg = document.getElementById("msg"), btn = document.getElementById("go");
+  const email = document.getElementById("email").value.trim().toLowerCase();
+  const pw = document.getElementById("pw").value;
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || pw.length < 8) { msg.textContent = "Type your email and password."; return; }
+  if (!confirm("Delete this Kindesk account? This cannot be undone.")) return;
+  btn.disabled = true; msg.textContent = "Please wait…";
+  try {
+    const id = hex(await crypto.subtle.digest("SHA-256", enc.encode("kindesk-user:" + email)));
+    const auth = await stretch(pw, "auth", email);
+    const form = "id=" + id + "&auth=" + auth;
+    const login = await post("/api/login", form);
+    if (!login.ok) { msg.textContent = login.text; btn.disabled = false; return; }
+    const del = await post("/api/delete", form, login.text);
+    msg.textContent = del.ok ? "Your account has been deleted." : del.text;
+  } catch (e) { msg.textContent = "Could not reach the Kindesk server. Try again."; }
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>

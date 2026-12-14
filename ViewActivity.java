@@ -88,6 +88,7 @@ public class ViewActivity extends Activity {
         col.addView(screen, screenLp);
 
         setContentView(col);
+        Ui.fitSystemBars(this, Ui.INK);
     }
 
     private void onConnectPressed() {
