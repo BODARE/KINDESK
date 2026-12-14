@@ -144,6 +144,14 @@ final class Room {
     static final byte IN_KEY_UP = 5;
     static final byte IN_WHEEL = 6;
     static final byte IN_CLICK = 7;
+    /** Phone buttons: code = GLOBAL_BACK, GLOBAL_HOME, GLOBAL_RECENTS, GLOBAL_NOTIFICATIONS. */
+    static final byte IN_GLOBAL = 8;
+    /** Type one character into the focused text box: code = the character (8 = delete, 10 = enter). */
+    static final byte IN_CHAR = 9;
+    static final int GLOBAL_BACK = 1;
+    static final int GLOBAL_HOME = 2;
+    static final int GLOBAL_RECENTS = 3;
+    static final int GLOBAL_NOTIFICATIONS = 4;
 
     /** One person in the room. */
     static final class Person {
@@ -187,8 +195,13 @@ final class Room {
             return host ? "Host" : cohost ? "Co-host" : "";
         }
 
+        /** A shared Windows screen, or a shared Android phone whose owner allows control (they still click Allow). */
         boolean canBeControlled() {
-            return KIND_WINDOWS.equals(kind) && sharing;
+            return (KIND_WINDOWS.equals(kind) || KIND_ANDROID.equals(kind)) && sharing;
+        }
+
+        boolean isPhone() {
+            return KIND_ANDROID.equals(kind);
         }
     }
 

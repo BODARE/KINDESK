@@ -13,7 +13,7 @@ final class Privacy {
                     + "messages are copied.";
 
     static final String TEXT =
-            "Kindesk (version 0.7) – privacy policy\n\n"
+            "Kindesk (version 0.8) – privacy policy\n\n"
                     + "1. What is shared\n"
                     + "Only a live picture of your screen, and only after you tap Start sharing "
                     + "and Android's own \"Start now\" button. The helper can also send pointer "
@@ -54,9 +54,11 @@ final class Privacy {
                     + "used only in meetings, only while you turn them on. Banking "
                     + "and UPI apps that protect their screens appear black.\n\n"
                     + "6. Remote control\n"
-                    + "Phones can never be controlled by others. A computer can be controlled only "
-                    + "after its owner clicks Allow, only by that one person, and a red Stop bar "
-                    + "stays on its screen the whole time.\n\n"
+                    + "A phone or computer can be controlled only after its owner taps Allow, only by that one "
+                    + "person, and a red bar with Stop stays on its screen the whole time. On a phone this needs the "
+                    + "Kindesk remote help switch in Accessibility settings, which you turn on yourself. Banking, UPI, "
+                    + "payment and password screens are covered and cannot be touched by the helper. Never allow "
+                    + "anyone who says they are from a bank, police, a courier or a company: call 1930 to report fraud.\n\n"
                     + "7. You stay in control\n"
                     + "Android shows a notification for the whole session. Tap Stop in the "
                     + "notification or the app at any time. A new code is made for every "

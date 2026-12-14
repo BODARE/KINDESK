@@ -38,7 +38,7 @@ final class Planner {
 
     static final int MAX_HISTORY = 500;
     static final int MAX_ATTENDEES = 300;
-    private static final int FORMAT = 2; // 2 adds meeting notes to history
+    private static final int FORMAT = 3; // 2 adds meeting notes; 3 adds the remote-help log
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** A meeting planned for later. The code stays the same, so the link can be sent in advance. */
@@ -102,6 +102,8 @@ final class Planner {
         boolean recorded;
         /** Meeting notes with their summary, made on this device ("" when none were taken). */
         String notes = "";
+        /** Remote help log: who was allowed to control this device, and when (kept on this device). */
+        String events = "";
         final List<Attendee> attendees = new ArrayList<>();
         long updated;
         boolean deleted;
@@ -436,6 +438,7 @@ final class Planner {
             sb.append("• ").append(a.name).append("  ").append(t.format(new Date(a.first))).append("–")
                     .append(t.format(new Date(a.last))).append("  (").append(duration(a.minutes())).append(")\n");
         }
+        if (!v.events.isEmpty()) sb.append("\nRemote help log\n").append(v.events);
         if (!v.notes.isEmpty()) sb.append('\n').append(v.notes);
         return sb.toString();
     }
@@ -568,6 +571,7 @@ final class Planner {
                 out.writeLong(a.last);
             }
             writeLong(out, withNotes.contains(v) ? v.notes : "");
+            writeLong(out, v.events);
         }
         out.flush();
         return bos.toByteArray();
@@ -591,7 +595,7 @@ final class Planner {
     static Planner fromBytes(byte[] data) throws IOException {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
         int format = in.readInt();
-        if (format != 1 && format != FORMAT) throw new IOException("Unknown planner format");
+        if (format < 1 || format > FORMAT) throw new IOException("Unknown planner format");
         Planner p = new Planner();
         int n = in.readInt();
         if (n < 0 || n > 100_000) throw new IOException("bad data");
@@ -630,6 +634,7 @@ final class Planner {
             if (a < 0 || a > 10_000) throw new IOException("bad data");
             for (int j = 0; j < a; j++) v.attendees.add(new Attendee(in.readUTF(), in.readLong(), in.readLong()));
             if (format >= 2) v.notes = readLong(in);
+            if (format >= 3) v.events = readLong(in);
             p.history.add(v);
         }
         return p;

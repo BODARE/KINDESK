@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_summary">Lets family help you by controlling this phone, only after you tap Allow.</string>
+    <string name="control_description">Kindesk remote help: when someone you know asks to control this phone, you see their name and tap Allow or Don\'t allow. While they help, a red bar shows their name with a Stop button. Banking, UPI and password screens are hidden from them and cannot be touched. Kindesk never reads your messages or saves what is on your screen. Never allow anyone who says they are from a bank, police, a courier or a phone company.</string>
+</resources>

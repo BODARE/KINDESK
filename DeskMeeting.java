@@ -442,7 +442,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         boolean inControl = controlling.contains(p.id);
         focusTitle.setText(p.name + (me ? " (you)" : "")
                 + (inControl ? "  ·  You are controlling this computer: use your mouse and keyboard here" : ""));
-        controlButton.setVisible(!me && Room.KIND_WINDOWS.equals(p.kind));
+        controlButton.setVisible(!me && (Room.KIND_WINDOWS.equals(p.kind) || p.isPhone()));
         controlButton.setText(inControl ? "Stop control" : "Request control");
         controlButton.setBackground(inControl ? DeskApp.RED : DeskApp.VIOLET);
         focusTile.setCursor(inControl ? Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR) : Cursor.getDefaultCursor());
@@ -689,6 +689,18 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             public void keyPressed(KeyEvent e) {
                 if (!controlling.contains(focusId)) return;
                 client.sendInput(focusId, new Room.Input(Room.IN_KEY_DOWN, 0, 0, e.getKeyCode()));
+                e.consume();
+            }
+
+            @Override
+            public void keyTyped(KeyEvent e) {
+                // A phone takes typed characters (its keyboard is on the screen, not keys).
+                Room.Person p = people.get(focusId);
+                if (!controlling.contains(focusId) || p == null || !p.isPhone()) return;
+                char ch = e.getKeyChar();
+                if (ch >= 32 && ch != KeyEvent.CHAR_UNDEFINED && ch != 127) {
+                    client.sendInput(focusId, new Room.Input(Room.IN_CHAR, 0, 0, ch));
+                }
                 e.consume();
             }
 
