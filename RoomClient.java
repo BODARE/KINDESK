@@ -58,6 +58,10 @@ final class RoomClient {
         }
 
         /** We are connected but the host has not let us in yet. */
+        /** Live caption text from someone in my room; isFinal = the sentence is finished. */
+        default void onCaption(int fromId, boolean isFinal, String text) {
+        }
+
         default void onWaiting() {
         }
 
@@ -193,13 +197,19 @@ final class RoomClient {
                         }
                         break;
                     case Room.ROOM_STATE:
-                        if (body.length >= 1) listener.onRoomState(body[0] & 0xFF);
+                        if (body.length >= 1) listener.onRoomState((body[0] & 0xFF) | (body.length >= 2 ? (body[1] & 0xFF) << 8 : 0));
                         break;
                     case Room.SPEAKING:
                         listener.onSpeaking(Room.decodeSpeaking(body));
                         break;
                     case Room.MOD_ACTION:
                         if (body.length >= 1) listener.onModAction(body[0]);
+                        break;
+                    case Room.CAPTION:
+                        if (body.length >= 5) {
+                            listener.onCaption(Room.readInt(body), body[4] != 0,
+                                    new String(body, 5, body.length - 5, StandardCharsets.UTF_8));
+                        }
                         break;
                     case Room.WAITING:
                         listener.onWaiting();
@@ -373,6 +383,31 @@ final class RoomClient {
     /** Host and co-host commands. Anyone else's are ignored by the meeting host. */
     void hostCommand(byte cmd, int target, boolean flag) {
         enqueue(Room.HOST_CMD, Room.encodeHostCmd(cmd, target, flag, null));
+    }
+
+    void sendCaption(String text, boolean isFinal) {
+        enqueue(Room.CAPTION, Room.encodeCaption(isFinal, text));
+    }
+
+    void setRecording(boolean on) {
+        hostCommand(Room.HC_RECORD, 0, on);
+    }
+
+    void openBreakout(int rooms, boolean autoAssign) {
+        hostCommand(Room.HC_BREAKOUT_OPEN, rooms, autoAssign);
+    }
+
+    void moveToRoom(int personId, int room) {
+        enqueue(Room.HOST_CMD, Room.encodeHostCmd(Room.HC_BREAKOUT_MOVE, personId, false, Room.intBytes(room)));
+    }
+
+    void closeBreakout() {
+        hostCommand(Room.HC_BREAKOUT_CLOSE, 0, false);
+    }
+
+    void broadcastToRooms(String text) {
+        enqueue(Room.HOST_CMD, Room.encodeHostCmd(Room.HC_BROADCAST, 0, false,
+                text.getBytes(StandardCharsets.UTF_8)));
     }
 
     void startPoll(String question, List<String> options) {

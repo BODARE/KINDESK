@@ -80,6 +80,18 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
     private final DeskExtras.SidePanel side;
     private final JPanel sideHolder = new JPanel(new BorderLayout());
     private volatile int flags;
+    // Recording, captions and breakout rooms
+    private DeskRecorder recorder;
+    private final JButton recordButton = DeskApp.button("Record", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton captionsButton = DeskApp.button("Captions: on", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton breakoutButton = DeskApp.button("Breakout rooms", DeskApp.INK_2, DeskApp.PAPER);
+    private final JLabel recLabel = DeskApp.label(" ", Font.BOLD, 13, DeskApp.RED);
+    private final JLabel roomLabel = DeskApp.label("", Font.BOLD, 13, DeskApp.TEAL);
+    private final JLabel captionLabel = DeskApp.label(" ", Font.PLAIN, 16, DeskApp.PAPER);
+    private final Map<Integer, String[]> captions = new LinkedHashMap<>(); // person -> {text, time}
+    private boolean showCaptions = true;
+    private DeskBreakout breakoutWindow;
+    private int myRoom;
     private Room.Poll poll;
     private List<Room.Waiting> waitList = new ArrayList<>();
     private volatile Set<Integer> speaking = new HashSet<>();
@@ -156,7 +168,10 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             t.setRepeats(false);
             t.start();
         }
-        new Timer(250, e -> repaintSpeaking()).start();
+        new Timer(250, e -> {
+            repaintSpeaking();
+            if (!captions.isEmpty()) renderCaptions(); // let old captions fade away
+        }).start();
     }
 
     // ------------------------------------------------------------------ layout
@@ -174,6 +189,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         brand.add(new DeskApp.Logo(30));
         brand.add(DeskApp.label("Kindesk meeting", Font.BOLD, 17, DeskApp.PAPER));
         brand.add(countLabel);
+        brand.add(recLabel);
+        brand.add(roomLabel);
         header.add(brand, BorderLayout.WEST);
         reactionLabel.setHorizontalAlignment(JLabel.CENTER);
         header.add(reactionLabel, BorderLayout.CENTER);
@@ -243,6 +260,13 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         boardButton.addActionListener(e -> openBoard());
         pollButton.addActionListener(e -> pollPressed());
         fullButton.addActionListener(e -> toggleFullScreen());
+        recordButton.addActionListener(e -> toggleRecording());
+        captionsButton.addActionListener(e -> {
+            showCaptions = !showCaptions;
+            if (!showCaptions) captionLabel.setText(" ");
+            updateExtraButtons();
+        });
+        breakoutButton.addActionListener(e -> openBreakout());
         JButton leave = DeskApp.button(hub != null ? "End meeting" : "Leave", DeskApp.RED, DeskApp.PAPER);
         leave.addActionListener(e -> askToLeave());
         row1.add(micButton);
@@ -254,13 +278,22 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         row2.add(viewButton);
         row2.add(boardButton);
         row2.add(pollButton);
+        row2.add(captionsButton);
+        row2.add(recordButton);
+        row2.add(breakoutButton);
         row2.add(fullButton);
         row2.add(leave);
         buttons.add(row1);
         buttons.add(javax.swing.Box.createVerticalStrut(8));
         buttons.add(row2);
         bottom.add(buttons, BorderLayout.CENTER);
-        bottom.add(toast, BorderLayout.SOUTH);
+        JPanel south = new JPanel(new BorderLayout());
+        south.setOpaque(false);
+        captionLabel.setHorizontalAlignment(JLabel.CENTER);
+        captionLabel.setBorder(new EmptyBorder(6, 0, 0, 0));
+        south.add(captionLabel, BorderLayout.NORTH);
+        south.add(toast, BorderLayout.SOUTH);
+        bottom.add(south, BorderLayout.SOUTH);
         toast.setHorizontalAlignment(JLabel.CENTER);
         toast.setBorder(new EmptyBorder(8, 0, 0, 0));
         root.add(bottom, BorderLayout.SOUTH);
@@ -295,7 +328,10 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     private void rebuildGrid() {
         grid.removeAll();
-        List<Integer> ids = new ArrayList<>(people.keySet());
+        List<Integer> ids = new ArrayList<>();
+        for (Room.Person p : people.values()) {
+            if (Room.breakoutCount(flags) == 0 || p.room == myRoom) ids.add(p.id); // in breakout rooms: only my room
+        }
         if (ids.isEmpty()) ids.add(-1);
         Map<Integer, Tile> keep = new LinkedHashMap<>();
         for (int id : ids) {
@@ -517,6 +553,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     private void leave() {
         leaving = true;
+        if (recorder != null) stopRecording(true);
         share.stop();
         audio.stop();
         control.end();
@@ -628,8 +665,15 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
                 if (!p.cameraOn) cameras.remove(p.id);
                 if (!p.canBeControlled()) controlling.remove(p.id);
             }
-            rebuildGrid();
             Room.Person me = people.get(myId);
+            int newRoom = me != null ? me.room : 0;
+            if (newRoom != myRoom) {
+                myRoom = newRoom;
+                showToast(newRoom == 0 ? "You are back in the main room." : "You are now in breakout room " + newRoom + ".");
+            }
+            roomLabel.setText(Room.breakoutCount(flags) == 0 ? "" : myRoom == 0 ? "· Main room" : "· Breakout room " + myRoom);
+            rebuildGrid();
+            if (breakoutWindow != null && breakoutWindow.isVisible()) breakoutWindow.refresh();
             handUp = me != null && me.hand;
             side.refresh();
             if (board != null) board.refreshRules();
@@ -740,6 +784,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         SwingUtilities.invokeLater(() -> {
             if (leaving) return;
             leaving = true;
+            if (recorder != null) stopRecording(true);
             share.stop();
             audio.stop();
             control.end();
@@ -878,6 +923,149 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         pollWindow.toFront();
     }
 
+    // ------------------------------------------------------------------ recording
+
+    /** Records this meeting window and what you hear to a video file on this computer. */
+    private void toggleRecording() {
+        if (recorder != null && recorder.isRunning()) {
+            stopRecording(true);
+            return;
+        }
+        int ok = JOptionPane.showConfirmDialog(this,
+                "Record this meeting to a video file on this computer?\n\n"
+                        + "Everyone in the meeting will see that it is being recorded.\n"
+                        + "Only record people who agree to it.",
+                "Record meeting", JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (ok != JOptionPane.OK_OPTION) return;
+        DeskRecorder r = new DeskRecorder(this::windowPicture,
+                message -> SwingUtilities.invokeLater(() -> {
+                    showToast(message);
+                    stopRecording(false);
+                }));
+        try {
+            r.start();
+        } catch (Exception e) {
+            showToast("Could not start recording: " + e.getMessage());
+            return;
+        }
+        recorder = r;
+        audio.heardTap = r::addHeard;
+        audio.micTap = r::addMic;
+        client.setRecording(true);
+        updateExtraButtons();
+    }
+
+    private void stopRecording(boolean tellUser) {
+        DeskRecorder r = recorder;
+        if (r == null) return;
+        audio.heardTap = null;
+        audio.micTap = null;
+        r.stop();
+        recorder = null;
+        client.setRecording(false);
+        updateExtraButtons();
+        if (tellUser && !r.files().isEmpty()) {
+            Object[] options = {"Open folder", "OK"};
+            int c = JOptionPane.showOptionDialog(this, "Recording saved:\n" + r.files().get(r.files().size() - 1),
+                    "Recording saved", JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
+            if (c == 0) {
+                try {
+                    java.awt.Desktop.getDesktop().open(r.folder());
+                } catch (Exception ignored) {
+                    // No file manager available.
+                }
+            }
+        }
+    }
+
+    /** A picture of the meeting window as it is now (taken on the Swing thread). */
+    private BufferedImage windowPicture() {
+        final BufferedImage[] out = new BufferedImage[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                java.awt.Container c = getContentPane();
+                int w = Math.max(2, c.getWidth());
+                int h = Math.max(2, c.getHeight());
+                double k = Math.min(1.0, 1280.0 / w);
+                BufferedImage img = new BufferedImage(Math.max(2, (int) (w * k)), Math.max(2, (int) (h * k)),
+                        BufferedImage.TYPE_INT_RGB);
+                java.awt.Graphics2D g = img.createGraphics();
+                g.scale(k, k);
+                c.paint(g);
+                g.dispose();
+                out[0] = img;
+            });
+        } catch (Exception e) {
+            return null;
+        }
+        return out[0];
+    }
+
+    // ------------------------------------------------------------------ captions and breakout rooms
+
+    @Override
+    public void onCaption(int fromId, boolean isFinal, String text) {
+        SwingUtilities.invokeLater(() -> {
+            captions.put(fromId, new String[]{text, String.valueOf(System.currentTimeMillis())});
+            renderCaptions();
+        });
+    }
+
+    private void renderCaptions() {
+        if (!showCaptions) return;
+        long now = System.currentTimeMillis();
+        StringBuilder sb = new StringBuilder("<html><div style='text-align:center'>");
+        int shown = 0;
+        java.util.Iterator<Map.Entry<Integer, String[]>> it = captions.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Integer, String[]> e = it.next();
+            if (now - Long.parseLong(e.getValue()[1]) > 6000) {
+                it.remove();
+                continue;
+            }
+            Room.Person p = people.get(e.getKey());
+            String t = e.getValue()[0];
+            if (t.length() > 140) t = "…" + t.substring(t.length() - 140);
+            sb.append("<b>").append(escape(p != null ? p.name : "Someone")).append(":</b> ").append(escape(t)).append("<br>");
+            shown++;
+        }
+        sb.append("</div></html>");
+        captionLabel.setText(shown == 0 ? " " : sb.toString());
+    }
+
+    private static String escape(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private void openBreakout() {
+        if (breakoutWindow == null) {
+            breakoutWindow = new DeskBreakout(this, new DeskBreakout.Meeting() {
+                @Override
+                public java.util.Collection<Room.Person> people() {
+                    return people.values();
+                }
+
+                @Override
+                public int myId() {
+                    return myId;
+                }
+
+                @Override
+                public int roomCount() {
+                    return Room.breakoutCount(flags);
+                }
+
+                @Override
+                public RoomClient client() {
+                    return client;
+                }
+            });
+        }
+        breakoutWindow.refresh();
+        breakoutWindow.setVisible(true);
+        breakoutWindow.toFront();
+    }
+
     private void updateExtraButtons() {
         chatButton.setText(unreadChat > 0 ? "Chat (" + unreadChat + ")" : "Chat");
         chatButton.setBackground(sideOpen && side.selectedTab() == 0 ? DeskApp.VIOLET : DeskApp.INK_2);
@@ -890,6 +1078,14 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         viewButton.setText(viewMode == 0 ? "View: Gallery" : viewMode == 1 ? "View: Speaker" : "View: Side by side");
         fullButton.setText(fullScreen ? "Exit full screen" : "Full screen");
         pollButton.setText(poll != null && poll.open ? "Poll (open)" : "Poll");
+        boolean mod = facade.iAmMod();
+        recordButton.setVisible(mod || (recorder != null && recorder.isRunning()));
+        boolean recording = recorder != null && recorder.isRunning();
+        recordButton.setText(recording ? "Stop recording" : "Record");
+        recordButton.setBackground(recording ? DeskApp.RED : DeskApp.INK_2);
+        breakoutButton.setVisible(mod);
+        breakoutButton.setText(Room.breakoutCount(flags) > 0 ? "Breakout rooms (open)" : "Breakout rooms");
+        captionsButton.setText(showCaptions ? "Captions: on" : "Captions: off");
     }
 
     private void showReaction(String text) {
@@ -907,6 +1103,14 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     @Override
     public void onChat(int fromId, int targetId, String text) {
+        if (targetId == Room.CHAT_BROADCAST) {
+            SwingUtilities.invokeLater(() -> {
+                Room.Person p = people.get(fromId);
+                side.addChat(fromId, -1, "[To all rooms] " + text);
+                showToast("Message from " + (p != null ? p.name : "the host") + " to all rooms: " + clip(text));
+            });
+            return;
+        }
         SwingUtilities.invokeLater(() -> {
             side.addChat(fromId, targetId, text);
             if (fromId != myId && !(sideOpen && side.selectedTab() == 0)) {
@@ -932,6 +1136,16 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         SwingUtilities.invokeLater(() -> {
             int old = flags;
             flags = f;
+            if ((f & Room.F_RECORDING) != (old & Room.F_RECORDING)) {
+                recLabel.setText((f & Room.F_RECORDING) != 0 ? "\u25CF REC" : " ");
+                showToast((f & Room.F_RECORDING) != 0 ? "This meeting is being recorded." : "Recording stopped.");
+            }
+            if (Room.breakoutCount(f) != Room.breakoutCount(old)) {
+                showToast(Room.breakoutCount(f) > 0 ? "Breakout rooms are open." : "Breakout rooms are closed.");
+                roomLabel.setText(Room.breakoutCount(f) == 0 ? "" : myRoom == 0 ? "· Main room" : "· Breakout room " + myRoom);
+                rebuildGrid();
+                if (breakoutWindow != null && breakoutWindow.isVisible()) breakoutWindow.refresh();
+            }
             if ((f & Room.F_LOCKED) != (old & Room.F_LOCKED)) {
                 showToast((f & Room.F_LOCKED) != 0 ? "The meeting is locked: nobody new can join." : "The meeting is unlocked.");
             }

@@ -56,6 +56,8 @@ final class RoomHub implements RelayLink.HostListener {
     /** The host is the person on the device that runs this hub: the one who joins from this very device. */
     private final AtomicInteger hostId = new AtomicInteger(-1);
     private volatile int roomFlags;
+    /** Number of open breakout rooms (0 = none). Members have a room number; 0 is the main room. */
+    private volatile int breakoutCount;
     private volatile Room.Poll poll;
     private final Map<Integer, Integer> pollVotes = new ConcurrentHashMap<>();
     private int pollSeq;
@@ -204,6 +206,7 @@ final class RoomHub implements RelayLink.HostListener {
         volatile boolean host;
         volatile boolean cohost;
         volatile boolean hand;
+        volatile int room;
         volatile boolean waiting;
         volatile long lastLoud;
         private double chatTokens = 5;
@@ -297,7 +300,7 @@ final class RoomHub implements RelayLink.HostListener {
         }
 
         Room.Person toPerson() {
-            return new Room.Person(id, name, kind, sharing, micOn, cameraOn, host, cohost, hand);
+            return new Room.Person(id, name, kind, sharing, micOn, cameraOn, host, cohost, hand, room);
         }
     }
 
@@ -397,7 +400,7 @@ final class RoomHub implements RelayLink.HostListener {
         members.put(me.id, me);
         me.waiting = false;
         me.send(sealer.seal(Room.WELCOME, Room.intBytes(me.id)));
-        me.send(sealer.seal(Room.ROOM_STATE, new byte[]{(byte) roomFlags}));
+        me.send(sealer.seal(Room.ROOM_STATE, roomStateBody()));
         if (poll != null) me.send(sealer.seal(Room.POLL, Room.encodePoll(pollWithCounts())));
         broadcastRoster();
         sendWaitList();
@@ -432,22 +435,26 @@ final class RoomHub implements RelayLink.HostListener {
                 if (body.length == 0 || (camera ? !from.cameraOn : !from.sharing)) break;
                 int key = camera ? (from.id | Room.CAMERA_KEY) : from.id;
                 byte[] wire = sealer.seal(m.type, Room.withId(from.id, body));
-                for (Member other : members.values()) {
-                    if (other != from && !other.viaInternet()) other.sendPicture(key, wire);
-                }
                 RelayLink r = relay;
-                if (r != null && anyViaInternet()) r.broadcastScreen(from.relayStream, key, wire);
+                for (Member other : members.values()) {
+                    if (other == from || !together(other, from)) continue;
+                    if (!other.viaInternet()) other.sendPicture(key, wire);
+                    else if (breakoutCount > 0 && r != null) r.sendScreenTo(other.relayStream, key, wire);
+                }
+                if (breakoutCount == 0 && r != null && anyViaInternet()) r.broadcastScreen(from.relayStream, key, wire);
                 break;
             }
             case Room.AUDIO: {
                 if (!from.micOn || body.length == 0 || body.length > 4 * Room.FRAME_BYTES) break;
                 if (Room.loudness(body, body.length) >= SPEAKING_LOUDNESS) from.lastLoud = System.currentTimeMillis();
                 byte[] wire = sealer.seal(Room.AUDIO, Room.withId(from.id, body));
-                for (Member other : members.values()) {
-                    if (other != from && !other.viaInternet()) other.sendVoice(wire);
-                }
                 RelayLink r = relay;
-                if (r != null && anyViaInternet()) r.broadcast(from.relayStream, wire, true);
+                for (Member other : members.values()) {
+                    if (other == from || !together(other, from)) continue;
+                    if (!other.viaInternet()) other.sendVoice(wire);
+                    else if (breakoutCount > 0 && r != null && !r.busy()) r.sendTo(other.relayStream, wire);
+                }
+                if (breakoutCount == 0 && r != null && anyViaInternet()) r.broadcast(from.relayStream, wire, true);
                 break;
             }
             case Room.CONTROL_REQUEST: {
@@ -508,7 +515,7 @@ final class RoomHub implements RelayLink.HostListener {
                 byte[] wire = sealer.seal(Room.CHAT,
                         ByteBuffer.allocate(8 + payload.length).putInt(from.id).putInt(target).put(payload).array());
                 if (target < 0) {
-                    broadcastWire(null, wire);
+                    toRoom(from, wire, false); // in breakout rooms, chat stays inside the room
                 } else {
                     Member to = members.get(target);
                     if (to != null) {
@@ -531,7 +538,7 @@ final class RoomHub implements RelayLink.HostListener {
                 long now = System.currentTimeMillis();
                 if (now - from.lastReaction < 400) break;
                 from.lastReaction = now;
-                broadcastWire(null, sealer.seal(Room.REACTION, Room.withId(from.id, body, 0, 1)));
+                toRoom(from, sealer.seal(Room.REACTION, Room.withId(from.id, body, 0, 1)), false);
                 break;
             }
             case Room.POLL_VOTE: {
@@ -568,6 +575,11 @@ final class RoomHub implements RelayLink.HostListener {
                     while (board.size() > MAX_BOARD_STROKES) board.removeFirst();
                 }
                 broadcastWire(from, sealer.seal(Room.WHITEBOARD, Room.withId(from.id, body)));
+                break;
+            }
+            case Room.CAPTION: {
+                if (body.length < 2 || body.length > 1 + 4 * Room.MAX_CAPTION || !from.micOn) break;
+                toRoom(from, sealer.seal(Room.CAPTION, Room.withId(from.id, body)), true);
                 break;
             }
             case Room.HOST_CMD:
@@ -727,6 +739,34 @@ final class RoomHub implements RelayLink.HostListener {
                 for (Member m : members.values()) m.hand = false;
                 broadcastRoster();
                 break;
+            case Room.HC_RECORD:
+                setFlag(Room.F_RECORDING, flag);
+                break;
+            case Room.HC_BREAKOUT_OPEN:
+                openBreakout(from, target, flag);
+                break;
+            case Room.HC_BREAKOUT_MOVE: {
+                if (t == null || body.length < 10 || breakoutCount == 0) break;
+                int room = ByteBuffer.wrap(body, 6, 4).getInt();
+                if (room < 0 || room > breakoutCount) break;
+                if (t.host && t != from) break; // only the host moves the host
+                t.room = room;
+                broadcastRoster();
+                break;
+            }
+            case Room.HC_BREAKOUT_CLOSE:
+                closeBreakout();
+                break;
+            case Room.HC_BROADCAST: {
+                if (body.length <= 6) break;
+                String text = new String(body, 6, body.length - 6, StandardCharsets.UTF_8).trim();
+                if (text.isEmpty()) break;
+                if (text.length() > Room.MAX_CHAT) text = text.substring(0, Room.MAX_CHAT);
+                byte[] payload = text.getBytes(StandardCharsets.UTF_8);
+                broadcastWire(null, wire(Room.CHAT, ByteBuffer.allocate(8 + payload.length)
+                        .putInt(from.id).putInt(Room.CHAT_BROADCAST).put(payload).array()));
+                break;
+            }
             case Room.HC_WB_CLEAR:
                 synchronized (board) {
                     board.clear();
@@ -753,7 +793,58 @@ final class RoomHub implements RelayLink.HostListener {
 
     private void setFlag(int flag, boolean on) {
         roomFlags = on ? (roomFlags | flag) : (roomFlags & ~flag);
-        broadcastWire(null, wire(Room.ROOM_STATE, new byte[]{(byte) roomFlags}));
+        broadcastWire(null, wire(Room.ROOM_STATE, roomStateBody()));
+    }
+
+    private byte[] roomStateBody() {
+        return new byte[]{(byte) roomFlags, (byte) breakoutCount};
+    }
+
+    // ------------------------------------------------------------------ breakout rooms
+
+    /** True when a and b can see and hear each other (same room). */
+    private boolean together(Member a, Member b) {
+        return breakoutCount == 0 || a.room == b.room;
+    }
+
+    /** One locked message to everyone in from's room (skip from if asked). */
+    private void toRoom(Member from, byte[] wire, boolean skipFrom) {
+        if (wire == null) return;
+        if (breakoutCount == 0) {
+            broadcastWire(skipFrom ? from : null, wire);
+            return;
+        }
+        for (Member m : members.values()) {
+            if ((m != from || !skipFrom) && m.room == from.room) m.send(wire);
+        }
+    }
+
+    private void openBreakout(Member from, int count, boolean auto) {
+        count = Math.max(2, Math.min(Room.MAX_BREAKOUT_ROOMS, count));
+        breakoutCount = count;
+        if (auto) {
+            int next = 0;
+            List<Member> list = new ArrayList<>(members.values());
+            list.sort((a, b) -> Integer.compare(a.id, b.id));
+            for (Member m : list) {
+                if (m.host || m.cohost) {
+                    m.room = 0; // hosts stay in the main room and can visit
+                } else {
+                    m.room = 1 + (next++ % count);
+                }
+            }
+        }
+        roomFlags |= Room.F_BREAKOUT;
+        broadcastWire(null, wire(Room.ROOM_STATE, roomStateBody()));
+        broadcastRoster();
+    }
+
+    private void closeBreakout() {
+        for (Member m : members.values()) m.room = 0;
+        breakoutCount = 0;
+        roomFlags &= ~Room.F_BREAKOUT;
+        broadcastWire(null, wire(Room.ROOM_STATE, roomStateBody()));
+        broadcastRoster();
     }
 
     /** Tells the person why, then disconnects them a moment later so the message gets through. */

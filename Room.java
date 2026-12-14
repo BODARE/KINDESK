@@ -49,6 +49,7 @@ final class Room {
     static final byte POLL = 31;            // hub -> everyone: the current poll and its counts
     static final byte POLL_VOTE = 32;       // client -> hub: poll id + option number
     static final byte WHITEBOARD = 33;      // client -> hub | hub -> everyone: see the WB_ codes
+    static final byte CAPTION = 34;         // client -> hub: final flag + text | hub -> same room: int from + final flag + text
 
     // Host commands (HOST_CMD). Co-hosts may use all of them except HC_COHOST.
     static final byte HC_MUTE = 1;          // target
@@ -67,11 +68,28 @@ final class Room {
     static final byte HC_POLL_END = 14;
     static final byte HC_LOWER_HANDS = 15;
     static final byte HC_WB_CLEAR = 16;
+    static final byte HC_RECORD = 17;          // flag: the host or a co-host is recording (everyone is told)
+    static final byte HC_BREAKOUT_OPEN = 18;   // target = number of rooms (2..10); flag = assign everyone automatically
+    static final byte HC_BREAKOUT_MOVE = 19;   // target person + payload int room (0 = main room)
+    static final byte HC_BREAKOUT_CLOSE = 20;  // everyone back to the main room
+    static final byte HC_BROADCAST = 21;       // payload: text sent to every room
+
+    /** Chat target for a host message to all breakout rooms. */
+    static final int CHAT_BROADCAST = -2;
+    static final int MAX_BREAKOUT_ROOMS = 10;
+    static final int MAX_CAPTION = 300;
 
     static final int F_LOCKED = 1;
     static final int F_CHAT_LOCKED = 2;
     static final int F_SHARE_LOCKED = 4;
     static final int F_WAITING_ROOM = 8;
+    static final int F_RECORDING = 16;
+    static final int F_BREAKOUT = 32;
+
+    /** ROOM_STATE arrives as flags plus (number of breakout rooms << 8). */
+    static int breakoutCount(int state) {
+        return (state >> 8) & 0xFF;
+    }
 
     static final byte ACT_MUTE = 1;
     static final byte ACT_STOP_SHARE = 2;
@@ -126,9 +144,16 @@ final class Room {
         final boolean host;
         final boolean cohost;
         final boolean hand;
+        /** Breakout room number; 0 = the main room. */
+        final int room;
 
         Person(int id, String name, String kind, boolean sharing, boolean micOn, boolean cameraOn,
                boolean host, boolean cohost, boolean hand) {
+            this(id, name, kind, sharing, micOn, cameraOn, host, cohost, hand, 0);
+        }
+
+        Person(int id, String name, String kind, boolean sharing, boolean micOn, boolean cameraOn,
+               boolean host, boolean cohost, boolean hand, int room) {
             this.id = id;
             this.name = name;
             this.kind = kind;
@@ -138,6 +163,7 @@ final class Room {
             this.host = host;
             this.cohost = cohost;
             this.hand = hand;
+            this.room = room;
         }
 
         /** The host and co-hosts can run the meeting. */
@@ -246,6 +272,7 @@ final class Room {
             out.writeBoolean(p.host);
             out.writeBoolean(p.cohost);
             out.writeBoolean(p.hand);
+            out.writeByte(p.room);
         }
         out.flush();
         return bytes.toByteArray();
@@ -266,7 +293,8 @@ final class Room {
             boolean host = in.readBoolean();
             boolean cohost = in.readBoolean();
             boolean hand = in.readBoolean();
-            people.add(new Person(id, name, kind, sharing, mic, camera, host, cohost, hand));
+            int room = in.readUnsignedByte();
+            people.add(new Person(id, name, kind, sharing, mic, camera, host, cohost, hand, room));
         }
         return people;
     }
@@ -276,6 +304,13 @@ final class Room {
     static byte[] encodeChat(int target, String text) {
         byte[] t = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         return ByteBuffer.allocate(4 + t.length).putInt(target).put(t).array();
+    }
+
+    static byte[] encodeCaption(boolean isFinal, String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.length() > MAX_CAPTION) t = t.substring(t.length() - MAX_CAPTION);
+        byte[] p = t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return ByteBuffer.allocate(1 + p.length).put((byte) (isFinal ? 1 : 0)).put(p).array();
     }
 
     static byte[] encodeHostCmd(byte cmd, int target, boolean flag, byte[] payload) {

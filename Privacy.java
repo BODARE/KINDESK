@@ -19,6 +19,8 @@ final class Privacy {
                     + "and Android's own \"Start now\" button. The helper can also send pointer "
                     + "positions (a dot on your screen). In a meeting, your voice is sent only while "
                     + "your Mic button is on, and your camera picture only while your Camera button is on. "
+                    + "Captions (if you turn them on) are made on your phone; only the text is sent. "
+                    + "A host or co-host can record the meeting on their Windows computer; everyone then sees REC. "
                     + "Nothing else is sent.\n\n"
                     + "2. Who can see it\n"
                     + "Only phones that type your one-time session code (one helper, or a whole class). "

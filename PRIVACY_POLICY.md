@@ -34,6 +34,15 @@ App backup is switched off.
 Your files, photos, contacts, messages, SMS/OTPs, call logs and location.
 The app does not ask for these permissions. The microphone and camera are used only in meetings, only while you turn them on. Banking and UPI apps that protect their screens appear black.
 
+## Recording and captions
+- **Recording** happens only on the Windows computer of a host or co-host who presses **Record**. The video is
+  saved on that computer only (in *Videos → Kindesk recordings*); nothing is uploaded. Everyone in the meeting
+  sees a **REC** notice while recording is on. Only record people who agree to it.
+- **Captions** are made on the speaker's own phone with Android's on-device speech recognition (Android 13+),
+  only while their microphone and captions are on. No sound is sent anywhere for captions; only the caption text
+  goes to the people in the same meeting room.
+- **Breakout rooms:** screens, cameras, voices, chat and captions stay inside each room.
+
 ## 6. Permissions the app asks for, and why
 | Permission | Why |
 |---|---|

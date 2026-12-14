@@ -20,7 +20,7 @@ jobs:
           set -e
           J=app/src/main/java/app/kindesk
           R=app/src/main/res
-          mkdir -p $J $R/values $R/drawable $R/mipmap-anydpi-v26
+          mkdir -p $J $R/values $R/drawable $R/drawable-nodpi $R/mipmap-anydpi-v26
           for f in *.java; do
             case "$f" in
               Desk*|KindeskRelay.java) ;;   # Windows-only and server-only files
@@ -30,7 +30,9 @@ jobs:
           if [ -f AndroidManifest.xml ]; then mv AndroidManifest.xml app/src/main/; fi
           if [ -f colors.xml ]; then mv colors.xml $R/values/; fi
           if [ -f ic_launcher.xml ]; then mv ic_launcher.xml $R/mipmap-anydpi-v26/; fi
+          # App icons (PNG pictures of the Kindesk "K" logo)
           for f in ic_kindesk_full ic_kindesk_small ic_launcher_fg; do
+            if [ -f "$f.png" ]; then mv "$f.png" $R/drawable-nodpi/; fi
             if [ -f "$f.xml" ]; then mv "$f.xml" $R/drawable/; fi
           done
           cat > settings.gradle <<'EOF'
@@ -135,6 +137,8 @@ jobs:
           mkdir -p desk/src desk/classes desk/input
           cp SecureChannel.java Room.java RoomHub.java RoomClient.java AudioMixer.java Net.java WebSocket.java RelayLink.java Desk*.java desk/src/
           javac --release 17 -d desk/classes desk/src/*.java
+          mkdir -p desk/classes/app/kindesk
+          if [ -f kindesk-logo.png ]; then cp kindesk-logo.png desk/classes/app/kindesk/logo.png; fi
           jar --create --file desk/input/kindesk-desktop.jar --main-class app.kindesk.DeskApp -C desk/classes .
           ICON=""
           if [ -f kindesk.ico ]; then ICON="--icon kindesk.ico"; fi

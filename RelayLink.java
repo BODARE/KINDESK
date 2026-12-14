@@ -40,6 +40,7 @@ final class RelayLink {
     static final byte CLOSE = 12;
     static final byte BCAST = 13;          // [op][int exclude][payload] to every member except one
     static final byte BCAST_SCREEN = 14;   // [op][int exclude][int key][payload]; only the newest per key is kept
+    static final byte SCREEN_TO = 15;      // [op][int stream][int key][payload]; one member, newest per key kept
 
     /** Waiting time for the server, including up to a minute for a sleeping free server to wake. */
     static final int CONNECT_TIMEOUT_MS = 90_000;
@@ -60,7 +61,7 @@ final class RelayLink {
 
     // Host side: ordered queue plus newest-only screen pictures.
     private final ArrayBlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(1024);
-    private final Map<Integer, byte[]> screens = new ConcurrentHashMap<>();
+    private final Map<Long, byte[]> screens = new ConcurrentHashMap<>();
     private final Semaphore wake = new Semaphore(0);
 
     // Member side: data arriving from the host.
@@ -252,7 +253,7 @@ final class RelayLink {
                     wake.tryAcquire(500, TimeUnit.MILLISECONDS);
                     wake.drainPermits();
                     drain();
-                    Iterator<Integer> it = screens.keySet().iterator();
+                    Iterator<Long> it = screens.keySet().iterator();
                     while (it.hasNext()) {
                         byte[] f = screens.remove(it.next());
                         if (f != null) ws.send(f);
@@ -292,8 +293,22 @@ final class RelayLink {
         if (!open) return;
         ByteBuffer b = ByteBuffer.allocate(9 + wire.length);
         b.put(BCAST_SCREEN).putInt(exclude).putInt(key).put(wire);
-        screens.put(key, b.array());
+        screens.put((long) key, b.array());
         wake.release();
+    }
+
+    /** A screen or camera picture to ONE member (used inside breakout rooms). */
+    void sendScreenTo(int stream, int key, byte[] wire) {
+        if (!open) return;
+        ByteBuffer b = ByteBuffer.allocate(9 + wire.length);
+        b.put(SCREEN_TO).putInt(stream).putInt(key).put(wire);
+        screens.put(((long) stream << 32) | (key & 0xFFFFFFFFL), b.array());
+        wake.release();
+    }
+
+    /** True when the queue is getting full; voice can then be skipped. */
+    boolean busy() {
+        return queue.remainingCapacity() < 128;
     }
 
     void kick(int stream) {
