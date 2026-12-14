@@ -37,6 +37,54 @@ final class Room {
     static final byte STATE = 19;           // client -> hub: sharing + micOn
     static final byte NOTICE = 20;          // hub -> client: short text (e.g. room full)
     static final byte CAMERA = 21;          // client -> hub: jpeg | hub -> client: int from + jpeg
+    static final byte CHAT = 22;            // client -> hub: int target (-1 = everyone) + text | hub -> client: int from + int target + text
+    static final byte HAND = 23;            // client -> hub: raised flag
+    static final byte REACTION = 24;        // client -> hub: one byte | hub -> everyone: int from + one byte
+    static final byte HOST_CMD = 25;        // host or co-host -> hub: see encodeHostCmd
+    static final byte ROOM_STATE = 26;      // hub -> everyone: one byte of F_ flags
+    static final byte SPEAKING = 27;        // hub -> everyone: who is talking right now
+    static final byte MOD_ACTION = 28;      // hub -> one member: ACT_ (the host muted you, stopped your sharing)
+    static final byte WAITING = 29;         // hub -> one member: you are in the waiting room
+    static final byte WAIT_LIST = 30;       // hub -> host and co-hosts: people waiting to come in
+    static final byte POLL = 31;            // hub -> everyone: the current poll and its counts
+    static final byte POLL_VOTE = 32;       // client -> hub: poll id + option number
+    static final byte WHITEBOARD = 33;      // client -> hub | hub -> everyone: see the WB_ codes
+
+    // Host commands (HOST_CMD). Co-hosts may use all of them except HC_COHOST.
+    static final byte HC_MUTE = 1;          // target
+    static final byte HC_MUTE_ALL = 2;
+    static final byte HC_REMOVE = 3;        // target
+    static final byte HC_LOCK = 4;          // flag: nobody new can join
+    static final byte HC_CHAT_LOCK = 5;     // flag: only host and co-hosts can chat
+    static final byte HC_SHARE_LOCK = 6;    // flag: only host and co-hosts can share or draw
+    static final byte HC_WAITING = 7;       // flag: new people wait for approval
+    static final byte HC_COHOST = 8;        // target + flag (host only)
+    static final byte HC_STOP_SHARE = 9;    // target
+    static final byte HC_ADMIT = 10;        // target
+    static final byte HC_DENY = 11;         // target
+    static final byte HC_ADMIT_ALL = 12;
+    static final byte HC_POLL_START = 13;   // payload: question + options
+    static final byte HC_POLL_END = 14;
+    static final byte HC_LOWER_HANDS = 15;
+    static final byte HC_WB_CLEAR = 16;
+
+    static final int F_LOCKED = 1;
+    static final int F_CHAT_LOCKED = 2;
+    static final int F_SHARE_LOCKED = 4;
+    static final int F_WAITING_ROOM = 8;
+
+    static final byte ACT_MUTE = 1;
+    static final byte ACT_STOP_SHARE = 2;
+
+    static final byte WB_STROKE = 1;
+    static final byte WB_CLEAR = 2;
+    static final byte WB_SYNC = 3;          // "send me what is already drawn"
+
+    /** Reaction pictures, by number. */
+    static final String[] REACTIONS = {"\uD83D\uDC4D", "\u2764\uFE0F", "\uD83D\uDE02", "\uD83D\uDE2E", "\uD83D\uDC4F", "\uD83C\uDF89"};
+    static final String[] REACTION_NAMES = {"thumbs up", "heart", "laughing", "surprised", "clapping", "celebrating"};
+    static final int MAX_CHAT = 500;
+    static final int MAX_POLL_OPTIONS = 6;
 
     /** Screen and camera pictures share one "newest only" slot per person; this separates them. */
     static final int CAMERA_KEY = 0x40000000;
@@ -75,14 +123,30 @@ final class Room {
         final boolean sharing;
         final boolean micOn;
         final boolean cameraOn;
+        final boolean host;
+        final boolean cohost;
+        final boolean hand;
 
-        Person(int id, String name, String kind, boolean sharing, boolean micOn, boolean cameraOn) {
+        Person(int id, String name, String kind, boolean sharing, boolean micOn, boolean cameraOn,
+               boolean host, boolean cohost, boolean hand) {
             this.id = id;
             this.name = name;
             this.kind = kind;
             this.sharing = sharing;
             this.micOn = micOn;
             this.cameraOn = cameraOn;
+            this.host = host;
+            this.cohost = cohost;
+            this.hand = hand;
+        }
+
+        /** The host and co-hosts can run the meeting. */
+        boolean isMod() {
+            return host || cohost;
+        }
+
+        String role() {
+            return host ? "Host" : cohost ? "Co-host" : "";
         }
 
         boolean canBeControlled() {
@@ -179,6 +243,9 @@ final class Room {
             out.writeBoolean(p.sharing);
             out.writeBoolean(p.micOn);
             out.writeBoolean(p.cameraOn);
+            out.writeBoolean(p.host);
+            out.writeBoolean(p.cohost);
+            out.writeBoolean(p.hand);
         }
         out.flush();
         return bytes.toByteArray();
@@ -196,9 +263,180 @@ final class Room {
             boolean sharing = in.readBoolean();
             boolean mic = in.readBoolean();
             boolean camera = in.readBoolean();
-            people.add(new Person(id, name, kind, sharing, mic, camera));
+            boolean host = in.readBoolean();
+            boolean cohost = in.readBoolean();
+            boolean hand = in.readBoolean();
+            people.add(new Person(id, name, kind, sharing, mic, camera, host, cohost, hand));
         }
         return people;
+    }
+
+    // ------------------------------------------------------------------ chat, host commands, polls, whiteboard
+
+    static byte[] encodeChat(int target, String text) {
+        byte[] t = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return ByteBuffer.allocate(4 + t.length).putInt(target).put(t).array();
+    }
+
+    static byte[] encodeHostCmd(byte cmd, int target, boolean flag, byte[] payload) {
+        byte[] p = payload == null ? new byte[0] : payload;
+        return ByteBuffer.allocate(6 + p.length).put(cmd).putInt(target).put((byte) (flag ? 1 : 0)).put(p).array();
+    }
+
+    /** A poll the host started. counts are filled in by the hub. */
+    static final class Poll {
+        final int id;
+        final boolean open;
+        final String question;
+        final String[] options;
+        final int[] counts;
+
+        Poll(int id, boolean open, String question, String[] options, int[] counts) {
+            this.id = id;
+            this.open = open;
+            this.question = question;
+            this.options = options;
+            this.counts = counts;
+        }
+
+        int total() {
+            int t = 0;
+            for (int c : counts) t += c;
+            return t;
+        }
+    }
+
+    static byte[] encodePoll(Poll p) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeInt(p == null ? 0 : p.id);
+        if (p != null) {
+            out.writeBoolean(p.open);
+            out.writeUTF(p.question);
+            out.writeInt(p.options.length);
+            for (int i = 0; i < p.options.length; i++) {
+                out.writeUTF(p.options[i]);
+                out.writeInt(p.counts[i]);
+            }
+        }
+        out.flush();
+        return bytes.toByteArray();
+    }
+
+    /** Returns null when no poll is running. */
+    static Poll decodePoll(byte[] body) throws IOException {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
+        int id = in.readInt();
+        if (id == 0) return null;
+        boolean open = in.readBoolean();
+        String q = in.readUTF();
+        int n = in.readInt();
+        if (n < 1 || n > MAX_POLL_OPTIONS) throw new IOException("Bad poll");
+        String[] options = new String[n];
+        int[] counts = new int[n];
+        for (int i = 0; i < n; i++) {
+            options[i] = in.readUTF();
+            counts[i] = in.readInt();
+        }
+        return new Poll(id, open, q, options, counts);
+    }
+
+    /** The question and options the host typed, as the payload of HC_POLL_START. */
+    static byte[] encodePollQuestion(String question, List<String> options) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeUTF(question);
+        out.writeInt(options.size());
+        for (String o : options) out.writeUTF(o);
+        out.flush();
+        return bytes.toByteArray();
+    }
+
+    static byte[] encodeSpeaking(List<Integer> ids) {
+        ByteBuffer b = ByteBuffer.allocate(4 + 4 * ids.size());
+        b.putInt(ids.size());
+        for (int id : ids) b.putInt(id);
+        return b.array();
+    }
+
+    static java.util.Set<Integer> decodeSpeaking(byte[] body) {
+        java.util.Set<Integer> set = new java.util.HashSet<>();
+        if (body.length < 4) return set;
+        ByteBuffer b = ByteBuffer.wrap(body);
+        int n = Math.min(b.getInt(), (body.length - 4) / 4);
+        for (int i = 0; i < n; i++) set.add(b.getInt());
+        return set;
+    }
+
+    /** People waiting to be let in: ids and names. */
+    static final class Waiting {
+        final int id;
+        final String name;
+
+        Waiting(int id, String name) {
+            this.id = id;
+            this.name = name;
+        }
+    }
+
+    static byte[] encodeWaitList(List<Waiting> list) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeInt(list.size());
+        for (Waiting w : list) {
+            out.writeInt(w.id);
+            out.writeUTF(w.name);
+        }
+        out.flush();
+        return bytes.toByteArray();
+    }
+
+    static List<Waiting> decodeWaitList(byte[] body) throws IOException {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
+        int n = in.readInt();
+        if (n < 0 || n > 1000) throw new IOException("Bad list");
+        List<Waiting> list = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) list.add(new Waiting(in.readInt(), in.readUTF()));
+        return list;
+    }
+
+    /** One pen stroke on the whiteboard. Points are 0..1 across the board: x0, y0, x1, y1, … */
+    static final class Stroke {
+        final int from;
+        final int color;
+        final float width;
+        final float[] points;
+
+        Stroke(int from, int color, float width, float[] points) {
+            this.from = from;
+            this.color = color;
+            this.width = width;
+            this.points = points;
+        }
+    }
+
+    static final int MAX_STROKE_POINTS = 400;
+
+    /** WB_STROKE body (without the leading op byte). */
+    static byte[] encodeStroke(int color, float width, float[] points) {
+        int n = Math.min(points.length / 2, MAX_STROKE_POINTS);
+        ByteBuffer b = ByteBuffer.allocate(12 + n * 8);
+        b.putInt(color).putFloat(width).putInt(n);
+        for (int i = 0; i < n * 2; i++) b.putFloat(points[i]);
+        return b.array();
+    }
+
+    /** Reads a stroke from body starting at offset; null if it is damaged. */
+    static Stroke decodeStroke(int from, byte[] body, int offset) {
+        if (body.length < offset + 12) return null;
+        ByteBuffer b = ByteBuffer.wrap(body, offset, body.length - offset);
+        int color = b.getInt();
+        float width = b.getFloat();
+        int n = b.getInt();
+        if (n < 1 || n > MAX_STROKE_POINTS || b.remaining() < n * 8 || Float.isNaN(width)) return null;
+        float[] pts = new float[n * 2];
+        for (int i = 0; i < pts.length; i++) pts[i] = clamp01(b.getFloat());
+        return new Stroke(from, color | 0xFF000000, Math.max(0.001f, Math.min(0.05f, width)), pts);
     }
 
     // ------------------------------------------------------------------ meeting codes and links

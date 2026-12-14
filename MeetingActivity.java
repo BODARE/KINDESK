@@ -20,6 +20,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -56,6 +57,56 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     private Button shareButton;
     private int focusId = -1;
     private String shownPeopleKey = "";
+
+    // Meeting extras (chat, participants, whiteboard, views)
+    /** The open extra screen (MeetingExtras.CHAT, PEOPLE or BOARD), or null for the meeting itself. */
+    String panel;
+    boolean speakerView;
+    int chatTarget = -1;
+    String chatDraft = "";
+    EditText chatInput;
+    MeetingExtras.BoardView boardView;
+    int boardColor;
+    private Button moreButton;
+    private int lastPollShown = -1;
+
+    LinearLayout rootLayout() {
+        return root;
+    }
+
+    void openPanel(String name) {
+        MeetingSession s = MeetingSession.current;
+        if (s == null) return;
+        panel = name;
+        chatInput = null;
+        boardView = null;
+        if (MeetingExtras.CHAT.equals(name)) MeetingExtras.showChat(this, s);
+        else if (MeetingExtras.PEOPLE.equals(name)) MeetingExtras.showPeople(this, s);
+        else if (MeetingExtras.BOARD.equals(name)) MeetingExtras.showBoard(this, s);
+    }
+
+    void closePanel() {
+        keepChatDraft();
+        panel = null;
+        chatInput = null;
+        boardView = null;
+        showMeeting();
+    }
+
+    void keepChatDraft() {
+        if (chatInput != null) chatDraft = chatInput.getText().toString();
+    }
+
+    void toggleView() {
+        speakerView = !speakerView;
+        focusId = -1;
+        showMeeting();
+    }
+
+    void shareInviteNow() {
+        MeetingSession s = MeetingSession.current;
+        if (s != null) shareInvite(s);
+    }
 
     /** Code and server from a tapped invite link, waiting to be joined. */
     private String pendingCode;
@@ -110,6 +161,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     @Override
     public void onBackPressed() {
+        if (panel != null) {
+            closePanel();
+            return;
+        }
         if (focusId >= 0) {
             focusId = -1;
             showMeeting();
@@ -260,6 +315,14 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             showSetup();
             return;
         }
+        if (panel != null) {
+            openPanel(panel);
+            return;
+        }
+        if (s.waiting && s.myId < 0) {
+            showWaiting(s);
+            return;
+        }
         if (focusId >= 0 && s.person(focusId) != null) {
             showFocus(focusId);
             return;
@@ -300,6 +363,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         tileOverlays.clear();
         tileCameras.clear();
         List<Room.Person> people = s.people;
+        if (speakerView && !people.isEmpty()) {
+            buildSpeakerView(s, gridCol);
+            people = java.util.Collections.emptyList();
+        }
         LinearLayout row = null;
         for (int i = 0; i < people.size(); i++) {
             if (i % 2 == 0) {
@@ -323,7 +390,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             slp.leftMargin = Ui.dp(this, 4);
             row.addView(spacer, slp);
         }
-        if (people.isEmpty()) {
+        if (s.people.isEmpty()) {
             gridCol.addView(Ui.text(this, "Connecting…", 16, 0xFFC9C5E8, false), Ui.wide(this, 24));
         }
         scroll.addView(gridCol);
@@ -334,12 +401,78 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         updateCount(s);
     }
 
+    /** Speaker view: the person sharing or talking large on top, everyone else in a strip below. */
+    private void buildSpeakerView(MeetingSession s, LinearLayout col) {
+        Room.Person main = null;
+        for (Room.Person p : s.people) {
+            if (p.sharing && p.id != s.myId) {
+                main = p;
+                break;
+            }
+        }
+        if (main == null) {
+            for (Room.Person p : s.people) {
+                if (s.speaking.contains(p.id) && p.id != s.myId) {
+                    main = p;
+                    break;
+                }
+            }
+        }
+        if (main == null) {
+            for (Room.Person p : s.people) {
+                if (p.id != s.myId) {
+                    main = p;
+                    break;
+                }
+            }
+        }
+        if (main == null) main = s.people.get(0);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 320));
+        blp.topMargin = Ui.dp(this, 8);
+        col.addView(tile(s, main, false), blp);
+        HorizontalScrollView strip = new HorizontalScrollView(this);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (Room.Person p : s.people) {
+            if (p.id == main.id) continue;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 150), Ui.dp(this, 110));
+            lp.rightMargin = Ui.dp(this, 8);
+            row.addView(tile(s, p, false), lp);
+        }
+        strip.addView(row);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 8);
+        col.addView(strip, slp);
+    }
+
+    /** Shown while the host has not let this person in yet. */
+    private void showWaiting(MeetingSession s) {
+        root.removeAllViews();
+        root.setBackgroundColor(Ui.INK);
+        LinearLayout col = Ui.column(this);
+        col.setBackgroundColor(Ui.INK);
+        col.setGravity(Gravity.CENTER);
+        col.addView(Ui.centered(this, "Please wait", 26, Ui.PAPER, true));
+        col.addView(Ui.centered(this, "The host will let you into the meeting soon.", 16, 0xFFC9C5E8, false),
+                Ui.wide(this, 10));
+        Button leave = Ui.button(this, "Leave", false);
+        leave.setOnClickListener(v -> {
+            s.ui = null;
+            s.leave();
+            showSetup();
+        });
+        col.addView(leave, Ui.wide(this, 28));
+        root.addView(col, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+    }
+
     private FrameLayout tile(MeetingSession s, Room.Person p, boolean big) {
         FrameLayout tile = new FrameLayout(this);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(Ui.dp(this, 16));
         bg.setColor(0xFF1D1942);
         if (s.controlling.contains(p.id)) bg.setStroke(Ui.dp(this, 3), Ui.VIOLET);
+        else if (s.speaking.contains(p.id)) bg.setStroke(Ui.dp(this, 3), Ui.TEAL); // active speaker
         tile.setBackground(bg);
 
         ImageView img = new ImageView(this);
@@ -379,7 +512,8 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             else tileOverlays.put(p.id, initials);
         }
 
-        String label = p.name + (p.id == s.myId ? " (you)" : "")
+        String label = (p.hand ? "\u270B " : "") + p.name + (p.id == s.myId ? " (you)" : "")
+                + (p.role().isEmpty() ? "" : " · " + p.role())
                 + (Room.KIND_WINDOWS.equals(p.kind) ? " · PC" : " · Phone")
                 + (p.micOn ? " · Mic on" : "")
                 + (p.cameraOn ? " · Camera" : "")
@@ -413,10 +547,13 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         Button leave = Ui.button(this, s.isHost ? "End" : "Leave", false);
         leave.setTextColor(0xFFD93A3A);
         leave.setOnClickListener(v -> confirmLeave());
+        moreButton = Ui.button(this, moreLabel(s), false);
+        moreButton.setOnClickListener(v -> MeetingExtras.showMore(this, s));
         bar.addView(micButton, weighted(0));
-        bar.addView(cameraButton, weighted(6));
-        bar.addView(shareButton, weighted(6));
-        bar.addView(leave, weighted(6));
+        bar.addView(cameraButton, weighted(4));
+        bar.addView(shareButton, weighted(4));
+        bar.addView(moreButton, weighted(4));
+        bar.addView(leave, weighted(4));
         return bar;
     }
 
@@ -528,10 +665,16 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         countView.setText(n == 0 ? "Connecting…" : n == 1 ? "1 person in the room" : n + " people in the room");
     }
 
+    private static String moreLabel(MeetingSession s) {
+        int n = s.unreadChat + (s.amMod() ? s.waitList.size() : 0);
+        return n > 0 ? "More (" + n + ")" : "More";
+    }
+
     private static String peopleKey(MeetingSession s) {
         StringBuilder sb = new StringBuilder();
+        sb.append(s.waiting).append(s.roomFlags).append(s.waitList.size()).append(s.speaking).append('|');
         for (Room.Person p : s.people) {
-            sb.append(p.id).append(p.sharing).append(p.micOn).append(p.cameraOn)
+            sb.append(p.id).append(p.sharing).append(p.micOn).append(p.cameraOn).append(p.host).append(p.cohost).append(p.hand)
                     .append(s.controlling.contains(p.id)).append(',');
         }
         return sb.append(s.internetStatus).toString();
@@ -585,6 +728,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     private void toggleShare() {
         MeetingSession s = MeetingSession.current;
         if (s == null) return;
+        if (!s.sharing && !s.canShare()) {
+            Toast.makeText(this, "The host allows only hosts and co-hosts to share right now.", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (s.sharing) {
             startService(new Intent(this, MeetingService.class).setAction(MeetingService.ACTION_STOP_SHARE));
             return;
@@ -640,6 +787,18 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         runOnUiThread(() -> {
             MeetingSession s = MeetingSession.current;
             if (s == null) return;
+            if (panel != null) {
+                if (MeetingExtras.PEOPLE.equals(panel)) {
+                    String key = peopleKey(s);
+                    if (!key.equals(shownPeopleKey)) {
+                        shownPeopleKey = key;
+                        openPanel(panel);
+                    }
+                } else if (MeetingExtras.BOARD.equals(panel) && boardView != null) {
+                    boardView.invalidate();
+                }
+                return;
+            }
             String key = peopleKey(s);
             if (!key.equals(shownPeopleKey)) {
                 if (focusId >= 0) showFocus(focusId);
@@ -678,6 +837,32 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                     pip.setVisibility(both ? View.VISIBLE : View.GONE);
                     if (both) pip.setImageBitmap(cam);
                 }
+            }
+        });
+    }
+
+    @Override
+    public void extrasChanged(String toastText) {
+        runOnUiThread(() -> {
+            MeetingSession s = MeetingSession.current;
+            if (s == null) return;
+            boolean chatOpen = MeetingExtras.CHAT.equals(panel);
+            if (toastText != null && !(chatOpen && !toastText.startsWith("New poll"))) {
+                Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show();
+            }
+            if (chatOpen) {
+                keepChatDraft();
+                MeetingExtras.showChat(this, s);
+            } else if (MeetingExtras.BOARD.equals(panel) && boardView != null) {
+                boardView.invalidate();
+            } else if (MeetingExtras.PEOPLE.equals(panel)) {
+                MeetingExtras.showPeople(this, s);
+            }
+            if (moreButton != null) moreButton.setText(moreLabel(s));
+            Room.Poll p = s.poll;
+            if (p != null && p.open && p.id != lastPollShown && !s.votedPolls.contains(p.id)) {
+                lastPollShown = p.id;
+                MeetingExtras.showPoll(this, s, p);
             }
         });
     }

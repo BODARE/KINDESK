@@ -1,0 +1,562 @@
+package app.kindesk;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.drawable.GradientDrawable;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The extra meeting screens on Android: More menu, chat, participants (with host and
+ * co-host controls), reactions, polls and the shared whiteboard.
+ */
+final class MeetingExtras {
+
+    private MeetingExtras() {
+    }
+
+    static final String CHAT = "chat";
+    static final String PEOPLE = "people";
+    static final String BOARD = "board";
+
+    private static final int PANEL_BG = 0xFF1D1942;
+    private static final int SOFT_TEXT = 0xFFC9C5E8;
+
+    // ------------------------------------------------------------------ More menu
+
+    static void showMore(MeetingActivity a, MeetingSession s) {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        labels.add("Chat" + (s.unreadChat > 0 ? " (" + s.unreadChat + " new)" : ""));
+        actions.add(() -> a.openPanel(CHAT));
+        labels.add("Participants (" + s.people.size() + ")" + (s.amMod() && !s.waitList.isEmpty()
+                ? " · " + s.waitList.size() + " waiting" : ""));
+        actions.add(() -> a.openPanel(PEOPLE));
+        labels.add(s.handUp ? "Lower my hand" : "Raise my hand");
+        actions.add(() -> {
+            s.setHand(!s.handUp);
+            Toast.makeText(a, s.handUp ? "Hand raised" : "Hand lowered", Toast.LENGTH_SHORT).show();
+        });
+        labels.add("Send a reaction");
+        actions.add(() -> showReactions(a, s));
+        labels.add("Whiteboard");
+        actions.add(() -> a.openPanel(BOARD));
+        Room.Poll poll = s.poll;
+        if (poll != null) {
+            labels.add(poll.open ? "Poll: vote / see results" : "Poll results");
+            actions.add(() -> showPoll(a, s, poll));
+        }
+        if (s.amMod()) {
+            labels.add("Start a poll");
+            actions.add(() -> startPoll(a, s));
+        }
+        labels.add(a.speakerView ? "Switch to gallery view" : "Switch to speaker view");
+        actions.add(a::toggleView);
+        if (s.isHost) {
+            labels.add("Share meeting link");
+            actions.add(a::shareInviteNow);
+        }
+        new AlertDialog.Builder(a)
+                .setTitle("More")
+                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    static void showReactions(MeetingActivity a, MeetingSession s) {
+        String[] items = new String[Room.REACTIONS.length];
+        for (int i = 0; i < items.length; i++) items[i] = Room.REACTIONS[i] + "  " + Room.REACTION_NAMES[i];
+        new AlertDialog.Builder(a)
+                .setTitle("Send a reaction")
+                .setItems(items, (d, which) -> s.react(which))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------ shared panel frame
+
+    /** A dark full-screen panel with a title and a Back button. Returns the content column. */
+    private static LinearLayout frame(MeetingActivity a, String title) {
+        LinearLayout root = a.rootLayout();
+        root.removeAllViews();
+        root.setBackgroundColor(Ui.INK);
+        int pad = Ui.dp(a, 12);
+        LinearLayout top = new LinearLayout(a);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setPadding(pad, pad, pad, pad / 2);
+        Button back = Ui.button(a, "Back", false);
+        back.setOnClickListener(v -> a.closePanel());
+        top.addView(back);
+        TextView t = Ui.text(a, title, 20, Ui.PAPER, true);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        tlp.leftMargin = pad;
+        top.addView(t, tlp);
+        root.addView(top);
+        return root;
+    }
+
+    private static TextView line(Context c, String text, int color, float sp, boolean bold) {
+        TextView t = Ui.text(c, text, sp, color, bold);
+        int p = Ui.dp(c, 8);
+        t.setPadding(p, p / 2, p, p / 2);
+        return t;
+    }
+
+    private static GradientDrawable box(Context c, int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(Ui.dp(c, 12));
+        g.setColor(color);
+        return g;
+    }
+
+    // ------------------------------------------------------------------ chat
+
+    static void showChat(MeetingActivity a, MeetingSession s) {
+        s.unreadChat = 0;
+        LinearLayout root = frame(a, "Chat");
+        int pad = Ui.dp(a, 12);
+
+        ScrollView scroll = new ScrollView(a);
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(pad, 0, pad, 0);
+        if (s.chat.isEmpty()) {
+            list.addView(line(a, "No messages yet. Say hello!", SOFT_TEXT, 14, false));
+        }
+        for (MeetingSession.ChatLine c : s.chat) {
+            boolean mine = c.from == s.myId;
+            String who = mine ? "You" : c.fromName;
+            String privacy = "";
+            if (c.target >= 0) {
+                privacy = mine ? "  (private to " + s.nameOf(c.target) + ")" : "  (private to you)";
+            }
+            TextView head = line(a, who + privacy, c.target >= 0 ? Ui.TEAL : SOFT_TEXT, 12, true);
+            TextView body = line(a, c.text, Ui.PAPER, 15, false);
+            body.setTextIsSelectable(true);
+            LinearLayout bubble = new LinearLayout(a);
+            bubble.setOrientation(LinearLayout.VERTICAL);
+            bubble.setBackground(box(a, mine ? 0xFF3A2F99 : PANEL_BG));
+            bubble.addView(head);
+            bubble.addView(body);
+            LinearLayout.LayoutParams blp = Ui.wide(a, 8);
+            if (mine) blp.leftMargin = Ui.dp(a, 48);
+            else blp.rightMargin = Ui.dp(a, 48);
+            list.addView(bubble, blp);
+        }
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+
+        LinearLayout bottom = new LinearLayout(a);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setPadding(pad, pad / 2, pad, pad);
+        if (!s.canChat()) {
+            bottom.addView(line(a, "The host has limited chat to hosts and co-hosts.", SOFT_TEXT, 14, false));
+            root.addView(bottom);
+            return;
+        }
+        Button to = Ui.button(a, "To: " + (a.chatTarget >= 0 ? s.nameOf(a.chatTarget) + " (private)" : "Everyone"), false);
+        to.setOnClickListener(v -> pickRecipient(a, s));
+        bottom.addView(to);
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        EditText input = Ui.input(a, "Type a message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setText(a.chatDraft);
+        input.setBackgroundColor(Ui.PAPER);
+        row.addView(input, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button send = Ui.button(a, "Send", true);
+        send.setOnClickListener(v -> {
+            String text = input.getText().toString();
+            if (text.trim().isEmpty()) return;
+            int target = a.chatTarget;
+            s.sendChat(target, text);
+            a.chatDraft = "";
+            input.setText("");
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.leftMargin = Ui.dp(a, 8);
+        row.addView(send, slp);
+        bottom.addView(row, Ui.wide(a, 8));
+        root.addView(bottom);
+        a.chatInput = input;
+    }
+
+    private static void pickRecipient(MeetingActivity a, MeetingSession s) {
+        List<String> names = new ArrayList<>();
+        List<Integer> ids = new ArrayList<>();
+        names.add("Everyone");
+        ids.add(-1);
+        for (Room.Person p : s.people) {
+            if (p.id == s.myId) continue;
+            names.add(p.name + (p.role().isEmpty() ? "" : " (" + p.role() + ")"));
+            ids.add(p.id);
+        }
+        new AlertDialog.Builder(a)
+                .setTitle("Send to")
+                .setItems(names.toArray(new String[0]), (d, which) -> {
+                    a.chatTarget = ids.get(which);
+                    a.keepChatDraft();
+                    showChat(a, s);
+                })
+                .show();
+    }
+
+    // ------------------------------------------------------------------ participants and host controls
+
+    static void showPeople(MeetingActivity a, MeetingSession s) {
+        LinearLayout root = frame(a, "Participants (" + s.people.size() + ")");
+        int pad = Ui.dp(a, 12);
+        ScrollView scroll = new ScrollView(a);
+        LinearLayout col = new LinearLayout(a);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(pad, 0, pad, pad);
+
+        if (s.amMod()) {
+            col.addView(line(a, "HOST CONTROLS", Ui.TEAL, 13, true));
+            col.addView(toggle(a, "Lock meeting (nobody new can join)", s.flag(Room.F_LOCKED),
+                    on -> s.host(Room.HC_LOCK, -1, on)));
+            col.addView(toggle(a, "Waiting room (approve people before they join)", s.flag(Room.F_WAITING_ROOM),
+                    on -> s.host(Room.HC_WAITING, -1, on)));
+            col.addView(toggle(a, "Only hosts can chat", s.flag(Room.F_CHAT_LOCKED),
+                    on -> s.host(Room.HC_CHAT_LOCK, -1, on)));
+            col.addView(toggle(a, "Only hosts can share and draw", s.flag(Room.F_SHARE_LOCKED),
+                    on -> s.host(Room.HC_SHARE_LOCK, -1, on)));
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            Button muteAll = Ui.button(a, "Mute all", false);
+            muteAll.setOnClickListener(v -> {
+                s.host(Room.HC_MUTE_ALL, -1, true);
+                Toast.makeText(a, "Everyone else was muted.", Toast.LENGTH_SHORT).show();
+            });
+            Button lower = Ui.button(a, "Lower all hands", false);
+            lower.setOnClickListener(v -> s.host(Room.HC_LOWER_HANDS, -1, true));
+            row.addView(muteAll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            llp.leftMargin = Ui.dp(a, 8);
+            row.addView(lower, llp);
+            col.addView(row, Ui.wide(a, 8));
+
+            if (!s.waitList.isEmpty()) {
+                col.addView(line(a, "WAITING TO JOIN (" + s.waitList.size() + ")", Ui.TEAL, 13, true), Ui.wide(a, 16));
+                Button admitAll = Ui.button(a, "Admit everyone", true);
+                admitAll.setOnClickListener(v -> s.host(Room.HC_ADMIT_ALL, -1, true));
+                col.addView(admitAll, Ui.wide(a, 4));
+                for (Room.Waiting w : s.waitList) {
+                    LinearLayout wr = new LinearLayout(a);
+                    wr.setOrientation(LinearLayout.HORIZONTAL);
+                    wr.setBackground(box(a, PANEL_BG));
+                    TextView n = line(a, w.name, Ui.PAPER, 15, true);
+                    n.setGravity(Gravity.CENTER_VERTICAL);
+                    wr.addView(n, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+                    Button admit = Ui.button(a, "Admit", true);
+                    admit.setOnClickListener(v -> s.host(Room.HC_ADMIT, w.id, true));
+                    Button deny = Ui.button(a, "Deny", false);
+                    deny.setOnClickListener(v -> s.host(Room.HC_DENY, w.id, true));
+                    wr.addView(admit);
+                    wr.addView(deny);
+                    col.addView(wr, Ui.wide(a, 6));
+                }
+            }
+        }
+
+        col.addView(line(a, "IN THE MEETING", Ui.TEAL, 13, true), Ui.wide(a, 16));
+        for (Room.Person p : s.people) {
+            StringBuilder sb = new StringBuilder(p.name);
+            if (p.id == s.myId) sb.append(" (you)");
+            if (!p.role().isEmpty()) sb.append(" · ").append(p.role());
+            StringBuilder status = new StringBuilder(Room.KIND_WINDOWS.equals(p.kind) ? "PC" : "Phone");
+            status.append(p.micOn ? " · mic on" : " · muted");
+            if (p.cameraOn) status.append(" · camera");
+            if (p.sharing) status.append(" · sharing");
+            if (p.hand) status.append(" · ✋ hand raised");
+            LinearLayout pr = new LinearLayout(a);
+            pr.setOrientation(LinearLayout.VERTICAL);
+            pr.setBackground(box(a, s.speaking.contains(p.id) ? 0xFF1F4F5C : PANEL_BG));
+            pr.addView(line(a, sb.toString(), Ui.PAPER, 15, true));
+            pr.addView(line(a, status.toString(), SOFT_TEXT, 13, false));
+            if (p.id != s.myId) pr.setOnClickListener(v -> personActions(a, s, p));
+            col.addView(pr, Ui.wide(a, 6));
+        }
+        if (!s.amMod()) {
+            col.addView(line(a, "Tap a person to send them a private message.", SOFT_TEXT, 13, false), Ui.wide(a, 10));
+        }
+        scroll.addView(col);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+    }
+
+    interface OnToggle {
+        void set(boolean on);
+    }
+
+    private static View toggle(MeetingActivity a, String label, boolean on, OnToggle t) {
+        Button b = Ui.button(a, (on ? "ON  · " : "OFF · ") + label, on);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setOnClickListener(v -> t.set(!on));
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(b, Ui.wide(a, 6));
+        return wrap;
+    }
+
+    private static void personActions(MeetingActivity a, MeetingSession s, Room.Person p) {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        labels.add("Send a private message");
+        actions.add(() -> {
+            a.chatTarget = p.id;
+            a.openPanel(CHAT);
+        });
+        boolean canModerate = s.amMod() && !p.host && (s.amHost() || !p.cohost);
+        if (canModerate) {
+            if (p.micOn) {
+                labels.add("Mute " + p.name);
+                actions.add(() -> s.host(Room.HC_MUTE, p.id, true));
+            }
+            if (p.sharing) {
+                labels.add("Stop their screen sharing");
+                actions.add(() -> s.host(Room.HC_STOP_SHARE, p.id, true));
+            }
+            if (s.amHost()) {
+                labels.add(p.cohost ? "Remove co-host role" : "Make co-host");
+                actions.add(() -> s.host(Room.HC_COHOST, p.id, !p.cohost));
+            }
+            labels.add("Remove from meeting");
+            actions.add(() -> new AlertDialog.Builder(a)
+                    .setTitle("Remove " + p.name + "?")
+                    .setMessage("They will be disconnected from the meeting.")
+                    .setPositiveButton("Remove", (d, w) -> s.host(Room.HC_REMOVE, p.id, true))
+                    .setNegativeButton("Cancel", null)
+                    .show());
+        }
+        new AlertDialog.Builder(a)
+                .setTitle(p.name)
+                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------ polls
+
+    static void startPoll(MeetingActivity a, MeetingSession s) {
+        LinearLayout col = new LinearLayout(a);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(a, 16);
+        col.setPadding(pad, pad / 2, pad, 0);
+        EditText question = Ui.input(a, "Question", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        col.addView(question);
+        List<EditText> options = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            EditText o = Ui.input(a, "Answer " + (i + 1) + (i >= 2 ? " (optional)" : ""),
+                    InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            options.add(o);
+            col.addView(o);
+        }
+        new AlertDialog.Builder(a)
+                .setTitle("Start a poll")
+                .setView(col)
+                .setPositiveButton("Start", (d, w) -> {
+                    String q = question.getText().toString().trim();
+                    List<String> opts = new ArrayList<>();
+                    for (EditText o : options) {
+                        String t = o.getText().toString().trim();
+                        if (!t.isEmpty()) opts.add(t);
+                    }
+                    if (q.isEmpty() || opts.size() < 2) {
+                        Toast.makeText(a, "A poll needs a question and at least two answers.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    s.startPoll(q, opts);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    static void showPoll(MeetingActivity a, MeetingSession s, Room.Poll p) {
+        boolean canVote = p.open && !s.votedPolls.contains(p.id);
+        if (canVote) {
+            new AlertDialog.Builder(a)
+                    .setTitle("Poll: " + p.question)
+                    .setItems(p.options, (d, which) -> {
+                        s.vote(p.id, which);
+                        Toast.makeText(a, "Vote sent.", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Later", null)
+                    .show();
+            return;
+        }
+        int total = 0;
+        for (int c : p.counts) total += c;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < p.options.length; i++) {
+            int c = i < p.counts.length ? p.counts[i] : 0;
+            int pct = total == 0 ? 0 : Math.round(100f * c / total);
+            sb.append(p.options[i]).append(":  ").append(c).append(c == 1 ? " vote" : " votes")
+                    .append(" (").append(pct).append("%)\n");
+        }
+        sb.append("\n").append(p.open ? "The poll is still open." : "The poll has ended.");
+        AlertDialog.Builder b = new AlertDialog.Builder(a)
+                .setTitle("Results: " + p.question)
+                .setMessage(sb.toString())
+                .setPositiveButton("OK", null);
+        if (p.open && s.amMod()) {
+            b.setNegativeButton("End poll", (d, w) -> s.host(Room.HC_POLL_END, -1, true));
+        }
+        b.show();
+    }
+
+    // ------------------------------------------------------------------ whiteboard
+
+    static final int[] COLORS = {0xFF14112E, 0xFFD93A3A, 0xFF2B6CF0, 0xFF1E9E5A, 0xFFF29D1E};
+    static final String[] COLOR_NAMES = {"Black", "Red", "Blue", "Green", "Orange"};
+
+    static void showBoard(MeetingActivity a, MeetingSession s) {
+        LinearLayout root = frame(a, "Whiteboard");
+        BoardView board = new BoardView(a, s);
+        a.boardView = board;
+        root.addView(board, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout tools = new LinearLayout(a);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        int pad = Ui.dp(a, 10);
+        tools.setPadding(pad, pad, pad, pad);
+        boolean canDraw = s.canShare();
+        if (canDraw) {
+            Button color = Ui.button(a, "Color: " + COLOR_NAMES[a.boardColor], false);
+            color.setOnClickListener(v -> new AlertDialog.Builder(a)
+                    .setTitle("Pen color")
+                    .setItems(COLOR_NAMES, (d, which) -> {
+                        a.boardColor = which;
+                        color.setText("Color: " + COLOR_NAMES[which]);
+                    })
+                    .show());
+            tools.addView(color, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        } else {
+            TextView t = Ui.text(a, "Only hosts can draw right now.", 14, SOFT_TEXT, false);
+            tools.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        if (s.amMod()) {
+            Button clear = Ui.button(a, "Clear for all", false);
+            clear.setOnClickListener(v -> s.host(Room.HC_WB_CLEAR, -1, true));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.leftMargin = Ui.dp(a, 8);
+            tools.addView(clear, clp);
+        }
+        root.addView(tools);
+        s.refreshBoard();
+    }
+
+    /** A 16:9 white board, the same shape as on Windows. Points are stored 0..1. */
+    static final class BoardView extends View {
+        private final MeetingActivity a;
+        private final MeetingSession s;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final List<Float> current = new ArrayList<>();
+
+        BoardView(MeetingActivity a, MeetingSession s) {
+            super(a);
+            this.a = a;
+            this.s = s;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        private float[] board() {
+            float w = getWidth() - 24;
+            float h = getHeight() - 24;
+            float bw = Math.min(w, h * 16f / 9f);
+            float bh = bw * 9f / 16f;
+            return new float[]{(getWidth() - bw) / 2f, (getHeight() - bh) / 2f, bw, bh};
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            c.drawColor(Ui.INK);
+            float[] r = board();
+            Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fill.setColor(0xFFFFFFFF);
+            c.drawRect(r[0], r[1], r[0] + r[2], r[1] + r[3], fill);
+            for (Room.Stroke st : s.strokes) draw(c, r, st.points, st.color, st.width);
+            if (current.size() >= 2) {
+                float[] pts = new float[current.size()];
+                for (int i = 0; i < pts.length; i++) pts[i] = current.get(i);
+                draw(c, r, pts, COLORS[a.boardColor], 0.004f);
+            }
+        }
+
+        private void draw(Canvas c, float[] r, float[] pts, int color, float width) {
+            if (pts.length < 2) return;
+            paint.setColor(color | 0xFF000000);
+            paint.setStrokeWidth(Math.max(2f, width * r[2]));
+            Path path = new Path();
+            path.moveTo(r[0] + pts[0] * r[2], r[1] + pts[1] * r[3]);
+            for (int i = 2; i + 1 < pts.length; i += 2) path.lineTo(r[0] + pts[i] * r[2], r[1] + pts[i + 1] * r[3]);
+            if (pts.length == 4 && pts[0] == pts[2] && pts[1] == pts[3]) {
+                path.lineTo(r[0] + pts[0] * r[2] + 0.5f, r[1] + pts[1] * r[3]);
+            }
+            c.drawPath(path, paint);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (!s.canShare()) return true;
+            float[] r = board();
+            if (r[2] <= 0 || r[3] <= 0) return true;
+            float x = Room.clamp01((e.getX() - r[0]) / r[2]);
+            float y = Room.clamp01((e.getY() - r[1]) / r[3]);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    current.clear();
+                    current.add(x);
+                    current.add(y);
+                    break;
+                case MotionEvent.ACTION_MOVE: {
+                    int n = current.size();
+                    if (n >= 2) {
+                        float dx = (x - current.get(n - 2)) * r[2];
+                        float dy = (y - current.get(n - 1)) * r[3];
+                        if (dx * dx + dy * dy < 9) return true;
+                    }
+                    current.add(x);
+                    current.add(y);
+                    break;
+                }
+                case MotionEvent.ACTION_UP: {
+                    if (current.size() >= 2) {
+                        float[] pts = new float[current.size()];
+                        for (int i = 0; i < pts.length; i++) pts[i] = current.get(i);
+                        if (pts.length == 2) pts = new float[]{pts[0], pts[1], pts[0], pts[1]};
+                        int per = Room.MAX_STROKE_POINTS * 2;
+                        for (int start = 0; start < pts.length - 2; start += per - 2) {
+                            int end = Math.min(pts.length, start + per);
+                            s.draw(COLORS[a.boardColor], 0.004f, java.util.Arrays.copyOfRange(pts, start, end));
+                        }
+                    }
+                    current.clear();
+                    break;
+                }
+                default:
+                    break;
+            }
+            invalidate();
+            return true;
+        }
+    }
+}

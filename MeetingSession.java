@@ -32,6 +32,26 @@ final class MeetingSession implements RoomClient.Listener {
         void toast(String text);
 
         void closed(String reason);
+
+        /** New chat message, reaction, poll, whiteboard stroke or waiting-room change. */
+        default void extrasChanged(String toastText) {
+        }
+    }
+
+    /** One chat line as shown on the phone. */
+    static final class ChatLine {
+        final int from;
+        final int target;
+        final String fromName;
+        final String text;
+        final long at = System.currentTimeMillis();
+
+        ChatLine(int from, int target, String fromName, String text) {
+            this.from = from;
+            this.target = target;
+            this.fromName = fromName;
+            this.text = text;
+        }
     }
 
     static volatile MeetingSession current;
@@ -59,6 +79,18 @@ final class MeetingSession implements RoomClient.Listener {
     volatile boolean sharing;
     volatile boolean cameraOn;
     volatile Ui ui;
+
+    // Meeting extras (chat, hands, host controls, polls, whiteboard)
+    final java.util.List<ChatLine> chat = new java.util.concurrent.CopyOnWriteArrayList<>();
+    volatile int unreadChat;
+    volatile int roomFlags;
+    volatile Set<Integer> speaking = java.util.Collections.emptySet();
+    volatile java.util.List<Room.Waiting> waitList = java.util.Collections.emptyList();
+    volatile boolean waiting;
+    volatile boolean handUp;
+    volatile Room.Poll poll;
+    final Set<Integer> votedPolls = ConcurrentHashMap.newKeySet();
+    final java.util.List<Room.Stroke> strokes = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private volatile boolean speakerOn;
     private AudioTrack track;
@@ -312,11 +344,90 @@ final class MeetingSession implements RoomClient.Listener {
         }
     }
 
+    // ------------------------------------------------------------------ extras: my role and actions
+
+    Room.Person me() {
+        return person(myId);
+    }
+
+    boolean amMod() {
+        Room.Person p = me();
+        return p != null && p.isMod();
+    }
+
+    boolean amHost() {
+        Room.Person p = me();
+        return p != null && p.host;
+    }
+
+    boolean flag(int f) {
+        return (roomFlags & f) != 0;
+    }
+
+    /** Chat is open to me unless the host limited it to hosts and co-hosts. */
+    boolean canChat() {
+        return !flag(Room.F_CHAT_LOCKED) || amMod();
+    }
+
+    boolean canShare() {
+        return !flag(Room.F_SHARE_LOCKED) || amMod();
+    }
+
+    String nameOf(int id) {
+        Room.Person p = person(id);
+        return p != null ? p.name : "Someone";
+    }
+
+    void sendChat(int target, String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) return;
+        if (t.length() > Room.MAX_CHAT) t = t.substring(0, Room.MAX_CHAT);
+        client.sendChat(target, t);
+    }
+
+    void setHand(boolean up) {
+        handUp = up;
+        client.setHand(up);
+    }
+
+    void react(int index) {
+        client.sendReaction(index);
+    }
+
+    void host(byte cmd, int target, boolean on) {
+        client.hostCommand(cmd, target, on);
+    }
+
+    void startPoll(String question, java.util.List<String> options) {
+        client.startPoll(question, options);
+    }
+
+    void vote(int pollId, int option) {
+        votedPolls.add(pollId);
+        client.votePoll(pollId, option);
+    }
+
+    void draw(int color, float width, float[] points) {
+        strokes.add(new Room.Stroke(myId, color | 0xFF000000, width, points));
+        client.sendStroke(color, width, points);
+    }
+
+    void refreshBoard() {
+        strokes.clear();
+        client.requestBoard();
+    }
+
+    private void extras(String toast) {
+        Ui u = ui;
+        if (u != null) u.extrasChanged(toast);
+    }
+
     // ------------------------------------------------------------------ room events
 
     @Override
     public void onJoined(int id) {
         myId = id;
+        waiting = false;
         client.sendState(sharing, micOn, cameraOn);
         Ui u = ui;
         if (u != null) {
@@ -360,6 +471,100 @@ final class MeetingSession implements RoomClient.Listener {
         cameras.put(fromId, b);
         Ui u = ui;
         if (u != null) u.onScreen(fromId);
+    }
+
+    @Override
+    public void onChat(int fromId, int targetId, String text) {
+        chat.add(new ChatLine(fromId, targetId, nameOf(fromId), text));
+        while (chat.size() > 300) chat.remove(0);
+        if (fromId != myId) {
+            unreadChat++;
+            extras((targetId >= 0 ? "(private) " : "") + nameOf(fromId) + ": "
+                    + (text.length() > 60 ? text.substring(0, 60) + "…" : text));
+        } else {
+            extras(null);
+        }
+    }
+
+    @Override
+    public void onReaction(int fromId, int index) {
+        if (index < 0 || index >= Room.REACTIONS.length) return;
+        extras(nameOf(fromId) + " " + Room.REACTIONS[index]);
+    }
+
+    @Override
+    public void onRoomState(int flags) {
+        int before = roomFlags;
+        roomFlags = flags;
+        String note = null;
+        if ((flags & Room.F_CHAT_LOCKED) != (before & Room.F_CHAT_LOCKED)) {
+            note = (flags & Room.F_CHAT_LOCKED) != 0 ? "The host limited chat to hosts." : "Everyone can chat again.";
+        } else if ((flags & Room.F_SHARE_LOCKED) != (before & Room.F_SHARE_LOCKED)) {
+            note = (flags & Room.F_SHARE_LOCKED) != 0 ? "Only hosts can share now." : "Everyone can share again.";
+        }
+        extras(note);
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    @Override
+    public void onSpeaking(Set<Integer> ids) {
+        speaking = ids;
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    @Override
+    public void onModAction(byte action) {
+        if (action == Room.ACT_MUTE) {
+            if (micOn) {
+                setMic(false);
+                MeetingService.update(app);
+            }
+            extras("The host muted you. Tap Mic to talk again.");
+        } else if (action == Room.ACT_STOP_SHARE) {
+            if (sharing) {
+                app.startService(new android.content.Intent(app, MeetingService.class)
+                        .setAction(MeetingService.ACTION_STOP_SHARE));
+            }
+            extras("The host stopped your screen sharing.");
+        }
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    @Override
+    public void onWaiting() {
+        waiting = true;
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    @Override
+    public void onWaitList(java.util.List<Room.Waiting> list) {
+        boolean more = list.size() > waitList.size();
+        waitList = list;
+        extras(more && !list.isEmpty() ? list.get(list.size() - 1).name + " is waiting to join." : null);
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    @Override
+    public void onPoll(Room.Poll p) {
+        Room.Poll before = poll;
+        poll = p;
+        boolean isNew = p != null && (before == null || before.id != p.id);
+        extras(isNew && p.open ? "New poll: " + p.question : null);
+    }
+
+    @Override
+    public void onWhiteboard(int fromId, byte op, Room.Stroke stroke) {
+        if (stroke != null) {
+            strokes.add(stroke); // the hub never echoes my own new strokes, only sends them back on a resync
+        } else {
+            strokes.clear();
+        }
+        extras(null);
     }
 
     @Override
