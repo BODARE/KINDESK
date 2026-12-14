@@ -54,11 +54,13 @@ public class MainActivity extends Activity {
         col.addView(plan, Ui.wide(this, 12));
 
         Button share = Ui.button(this, Lang.t("Share my screen"), false);
-        share.setOnClickListener(v -> startActivity(new Intent(this, ShareActivity.class)));
+        share.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)
+                .putExtra(MeetingActivity.EXTRA_SHARE_SCREEN, true)));
         col.addView(share, Ui.wide(this, 12));
 
         Button view = Ui.button(this, Lang.t("View another phone"), false);
-        view.setOnClickListener(v -> startActivity(new Intent(this, ViewActivity.class)));
+        view.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)
+                .putExtra(MeetingActivity.EXTRA_VIEW_PHONE, true)));
         col.addView(view, Ui.wide(this, 12));
 
         TextView privacy = Ui.text(this, Privacy.SHORT, 14, Ui.MUTED, false);
