@@ -23,6 +23,48 @@ final class Ui {
     private Ui() {
     }
 
+    /**
+     * Android 15+ draws apps behind the status and navigation bars ("edge to edge"). This keeps every screen's
+     * content clear of those bars and of the on-screen keyboard, and colours the bar areas to match.
+     */
+    static void fitSystemBars(android.app.Activity a, int barColor) {
+        android.view.View content = a.findViewById(android.R.id.content);
+        if (content == null) return;
+        a.getWindow().getDecorView().setBackgroundColor(barColor);
+        boolean dark = android.graphics.Color.luminance(barColor) < 0.5f;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController wic = a.getWindow().getInsetsController();
+            if (wic != null) {
+                int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                wic.setSystemBarsAppearance(dark ? 0 : light, light);
+            }
+        }
+        content.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l;
+            int t;
+            int r;
+            int b;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+                l = bars.left;
+                t = bars.top;
+                r = bars.right;
+                b = Math.max(bars.bottom, ime.bottom);
+            } else {
+                l = insets.getSystemWindowInsetLeft();
+                t = insets.getSystemWindowInsetTop();
+                r = insets.getSystemWindowInsetRight();
+                b = insets.getSystemWindowInsetBottom();
+            }
+            v.setPadding(l, t, r, b);
+            return insets;
+        });
+        content.requestApplyInsets();
+    }
+
     static int dp(Context c, float value) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, c.getResources().getDisplayMetrics()));

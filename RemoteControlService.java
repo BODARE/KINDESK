@@ -69,6 +69,7 @@ public class RemoteControlService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         instance = this;
+        Lang.init(this);
     }
 
     @Override
@@ -142,7 +143,7 @@ public class RemoteControlService extends AccessibilityService {
                 barText.setTextSize(14);
                 row.addView(barText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
                 Button stop = new Button(this);
-                stop.setText("Stop");
+                stop.setText(Lang.t("Stop"));
                 stop.setOnClickListener(v -> {
                     MeetingSession s = MeetingSession.current;
                     if (s != null) s.ownerStoppedControl();
@@ -168,8 +169,8 @@ public class RemoteControlService extends AccessibilityService {
     private void updateBar() {
         if (barText == null || controllerName == null) return;
         barText.setText(privateScreen
-                ? "Private screen: " + controllerName + " cannot see or touch it now"
-                : controllerName + " is controlling your phone");
+                ? Lang.t("Private screen: {name} cannot see or touch it now", controllerName)
+                : Lang.t("{name} is controlling your phone", controllerName));
     }
 
     void hideBar() {

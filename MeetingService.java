@@ -260,9 +260,9 @@ public class MeetingService extends Service {
                 paint.setColor(0xFFF7F6FB);
                 paint.setTextSize(width / 18f);
                 paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-                c.drawText("Private screen hidden", width / 2f, height / 2f, paint);
+                c.drawText(Lang.t("Private screen hidden"), width / 2f, height / 2f, paint);
                 paint.setTextSize(width / 30f);
-                c.drawText("Banking, UPI or a password is open", width / 2f, height / 2f + width / 12f, paint);
+                c.drawText(Lang.t("Banking, UPI or a password is open"), width / 2f, height / 2f + width / 12f, paint);
             }
             ByteArrayOutputStream jpeg = new ByteArrayOutputStream(96 * 1024);
             exact.compress(Bitmap.CompressFormat.JPEG, people <= 10 ? 55 : 42, jpeg);

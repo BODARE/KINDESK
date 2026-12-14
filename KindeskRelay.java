@@ -38,6 +38,8 @@ public final class KindeskRelay {
     private final Map<Conn, Boolean> all = new ConcurrentHashMap<>();
     private final KindeskAccounts accounts = KindeskAccounts.fromEnvironment();
     private final String webPage = loadWebPage();
+    private final String deletePage = loadText("web-delete.html", "<p>Delete your account in the Kindesk app.</p>");
+    private final String privacyPage = privacyHtml(loadText("PRIVACY_POLICY.md", "Kindesk privacy policy"));
 
     public static void main(String[] args) throws IOException {
         int port = 8080;
@@ -204,6 +206,14 @@ public final class KindeskRelay {
                 String path = parts.length > 1 ? parts[1] : "/";
                 if (path.startsWith("/api/")) {
                     api(s, in, head, first, path);
+                } else if (path.equals("/privacy") || path.startsWith("/privacy?")) {
+                    htmlResponse(s, first.startsWith("HEAD ") ? "" : privacyPage);
+                } else if (path.equals("/delete-account") || path.startsWith("/delete-account?")) {
+                    webResponse(s, first.startsWith("HEAD ") ? "" : deletePage);
+                } else if (path.equals("/manifest.webmanifest")) {
+                    fileResponse(s, "application/manifest+json", MANIFEST.getBytes(StandardCharsets.UTF_8));
+                } else if (path.equals("/icon-192.png") || path.equals("/icon-512.png")) {
+                    fileResponse(s, "image/png", loadBytes(path.substring(1)));
                 } else if (path.equals("/web") || path.startsWith("/web?") || path.startsWith("/web#")) {
                     webResponse(s, first.startsWith("HEAD ") ? "" : webPage);
                 } else if (path.startsWith("/join")) {
@@ -477,6 +487,106 @@ public final class KindeskRelay {
         }
     }
 
+    /** Lets iPhones, iPads and computers add Kindesk to the home screen like an app. */
+    static final String MANIFEST = "{\"name\":\"Kindesk\",\"short_name\":\"Kindesk\",\"start_url\":\"/web\","
+            + "\"display\":\"standalone\",\"background_color\":\"#14112E\",\"theme_color\":\"#6B2BE0\","
+            + "\"description\":\"Private meetings, screen sharing and remote help\","
+            + "\"icons\":[{\"src\":\"/icon-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},"
+            + "{\"src\":\"/icon-512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"any maskable\"}]}";
+
+    static byte[] loadBytes(String name) {
+        for (String dir : new String[]{"", "/app/"}) {
+            try {
+                java.nio.file.Path p = java.nio.file.Paths.get(dir + name);
+                if (java.nio.file.Files.isRegularFile(p)) return java.nio.file.Files.readAllBytes(p);
+            } catch (IOException | RuntimeException ignored) {
+                // Try the next place.
+            }
+        }
+        return new byte[0];
+    }
+
+    static String loadText(String name, String fallback) {
+        byte[] b = loadBytes(name);
+        return b.length == 0 ? fallback : new String(b, StandardCharsets.UTF_8);
+    }
+
+    /** The privacy policy (Markdown) as a simple web page, for the Play Store's privacy policy link. */
+    static String privacyHtml(String md) {
+        StringBuilder out = new StringBuilder("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+                + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Kindesk privacy policy</title>"
+                + "<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:760px;margin:0 auto;"
+                + "padding:24px;color:#14112E;line-height:1.6}h1,h2{color:#6B2BE0}table{border-collapse:collapse}"
+                + "td,th{border:1px solid #D8D4EC;padding:6px 10px;text-align:left}code{background:#ECEAF6;padding:1px 4px}"
+                + "</style></head><body>");
+        boolean list = false;
+        boolean table = false;
+        for (String raw : md.split("\n")) {
+            String line = raw.trim();
+            String h = inline(escape(line));
+            if (line.startsWith("|")) {
+                if (line.matches("\\|[\\s|:-]+\\|")) continue; // the --- row
+                if (!table) {
+                    out.append("<table>");
+                    table = true;
+                }
+                out.append("<tr>");
+                String[] cells = line.substring(1, line.length() - (line.endsWith("|") ? 1 : 0)).split("\\|");
+                for (String c : cells) out.append("<td>").append(inline(escape(c.trim()))).append("</td>");
+                out.append("</tr>");
+                continue;
+            } else if (table) {
+                out.append("</table>");
+                table = false;
+            }
+            if (line.startsWith("- ")) {
+                if (!list) {
+                    out.append("<ul>");
+                    list = true;
+                }
+                out.append("<li>").append(inline(escape(line.substring(2)))).append("</li>");
+                continue;
+            } else if (list && !raw.startsWith("  ")) {
+                out.append("</ul>");
+                list = false;
+            } else if (list) {
+                out.append(' ').append(h);
+                continue;
+            }
+            if (line.startsWith("## ")) out.append("<h2>").append(inline(escape(line.substring(3)))).append("</h2>");
+            else if (line.startsWith("# ")) out.append("<h1>").append(inline(escape(line.substring(2)))).append("</h1>");
+            else if (!line.isEmpty()) out.append("<p>").append(h).append("</p>");
+        }
+        if (list) out.append("</ul>");
+        if (table) out.append("</table>");
+        out.append("<p><a href=\"/delete-account\">Delete your Kindesk account</a></p></body></html>");
+        return out.toString();
+    }
+
+    private static String escape(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private static String inline(String s) {
+        return s.replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>").replaceAll("`(.+?)`", "<code>$1</code>")
+                .replaceAll("\\[(.+?)\\]\\((https?://[^)\\s]+)\\)", "<a href=\"$2\">$1</a>");
+    }
+
+    private static void fileResponse(Socket s, String type, byte[] b) {
+        try {
+            OutputStream out = s.getOutputStream();
+            out.write(("HTTP/1.1 " + (b.length == 0 ? "404 Not Found" : "200 OK") + "\r\nContent-Type: " + type
+                    + "\r\nContent-Length: " + b.length + "\r\nCache-Control: public, max-age=86400"
+                    + "\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(b);
+            out.flush();
+        } catch (IOException ignored) {
+            // Ignore.
+        } finally {
+            closeQuietly(s);
+        }
+    }
+
     /** The browser meeting page (web.html), read once at start. */
     static String loadWebPage() {
         String[] places = {System.getenv("KINDESK_WEB"), "web.html", "/app/web.html"};
@@ -514,7 +624,7 @@ public final class KindeskRelay {
                     + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff"
                     + "\r\nX-Frame-Options: DENY"
                     + "\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';"
-                    + " img-src 'self' blob: data:; media-src blob:; connect-src 'self' wss: ws:; base-uri 'none';"
+                    + " img-src 'self' blob: data:; media-src blob:; manifest-src 'self'; connect-src 'self' wss: ws:; base-uri 'none';"
                     + " form-action 'none'; frame-ancestors 'none'"
                     + "\r\nPermissions-Policy: camera=(self), microphone=(self), display-capture=(self)"
                     + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));

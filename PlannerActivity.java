@@ -43,6 +43,7 @@ public class PlannerActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.PAPER);
         setContentView(root);
+        Ui.fitSystemBars(this, Ui.PAPER);
         show();
         Account.syncSoon(folder(), planner, status -> runOnUiThread(this::show));
     }
