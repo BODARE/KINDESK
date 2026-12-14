@@ -6,11 +6,17 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,6 +51,19 @@ final class RoomHub implements RelayLink.HostListener {
     /** Who is allowed to control whom: target id -> controller id. */
     private final Map<Integer, Integer> controlGrants = new ConcurrentHashMap<>();
     private final AtomicInteger nextId = new AtomicInteger(1);
+    /** People who are waiting for the host to let them in (not yet part of the meeting). */
+    private final Map<Integer, Member> waiting = new ConcurrentHashMap<>();
+    /** The host is the person on the device that runs this hub: the one who joins from this very device. */
+    private final AtomicInteger hostId = new AtomicInteger(-1);
+    private volatile int roomFlags;
+    private volatile Room.Poll poll;
+    private final Map<Integer, Integer> pollVotes = new ConcurrentHashMap<>();
+    private int pollSeq;
+    private final LinkedList<Room.Stroke> board = new LinkedList<>();
+    private static final int MAX_BOARD_STROKES = 2000;
+    private static final int SPEAKING_LOUDNESS = 300;
+    private static final long SPEAKING_MS = 600;
+    private volatile Set<Integer> lastSpeaking = new HashSet<>();
     private volatile boolean running;
     private volatile ServerSocket server;
 
@@ -77,6 +96,18 @@ final class RoomHub implements RelayLink.HostListener {
         }, "kindesk-room-hub");
         t.setDaemon(true);
         t.start();
+        Thread tick = new Thread(() -> {
+            while (running) {
+                sleepQuietly(250);
+                try {
+                    tickSpeaking();
+                } catch (RuntimeException ignored) {
+                    // Try again on the next beat.
+                }
+            }
+        }, "kindesk-room-tick");
+        tick.setDaemon(true);
+        tick.start();
     }
 
     /**
@@ -108,7 +139,9 @@ final class RoomHub implements RelayLink.HostListener {
             }
         }
         for (Member m : members.values()) m.close();
+        for (Member m : waiting.values()) m.close();
         members.clear();
+        waiting.clear();
         controlGrants.clear();
         RelayLink r = relay;
         relay = null;
@@ -168,6 +201,13 @@ final class RoomHub implements RelayLink.HostListener {
         volatile boolean micOn;
         volatile boolean cameraOn;
         volatile boolean open = true;
+        volatile boolean host;
+        volatile boolean cohost;
+        volatile boolean hand;
+        volatile boolean waiting;
+        volatile long lastLoud;
+        volatile long lastChat;
+        volatile long lastReaction;
 
         /** Latest picture from each other member (screen and camera); older ones are skipped. */
         final Map<Integer, byte[]> pendingPictures = new ConcurrentHashMap<>();
@@ -246,7 +286,7 @@ final class RoomHub implements RelayLink.HostListener {
         }
 
         Room.Person toPerson() {
-            return new Room.Person(id, name, kind, sharing, micOn, cameraOn);
+            return new Room.Person(id, name, kind, sharing, micOn, cameraOn, host, cohost, hand);
         }
     }
 
@@ -282,23 +322,38 @@ final class RoomHub implements RelayLink.HostListener {
             SecureChannel channel = new SecureChannel(in, out, sealer);
             SecureChannel.Message join = channel.receive();
             if (join.type != Room.JOIN) throw new IOException("Not a Kindesk meeting app");
-            if (members.size() >= Room.MAX_PEOPLE) {
-                channel.send(Room.NOTICE, "This meeting is full.".getBytes(StandardCharsets.UTF_8));
-                throw new IOException("Room full");
-            }
             String[] parts = new String(join.body, StandardCharsets.UTF_8).split("\t", 2);
             String name = Room.cleanName(parts[0]);
             String kind = parts.length > 1 && Room.KIND_WINDOWS.equals(parts[1]) ? Room.KIND_WINDOWS : Room.KIND_ANDROID;
+            // Only a connection from this very device can be the host: people on Wi-Fi or the internet never are.
+            boolean local = socket != null && socket.getInetAddress().isLoopbackAddress();
+
+            boolean mayBeHost = local && hostId.get() < 0;
+            if (!mayBeHost && (roomFlags & Room.F_LOCKED) != 0) {
+                channel.send(Room.NOTICE, "This meeting is locked by the host.".getBytes(StandardCharsets.UTF_8));
+                throw new IOException("Room locked");
+            }
+            if (members.size() >= Room.MAX_PEOPLE || waiting.size() >= Room.MAX_PEOPLE) {
+                channel.send(Room.NOTICE, "This meeting is full.".getBytes(StandardCharsets.UTF_8));
+                throw new IOException("Room full");
+            }
 
             me = new Member(nextId.getAndIncrement(), name, kind, channel, relayStream, closer);
-            members.put(me.id, me);
+            if (local && hostId.compareAndSet(-1, me.id)) me.host = true;
             if (socket != null) socket.setSoTimeout(0);
             me.startWriter();
-            me.send(sealer.seal(Room.WELCOME, Room.intBytes(me.id)));
-            broadcastRoster();
+            if (!me.host && (roomFlags & Room.F_WAITING_ROOM) != 0) {
+                me.waiting = true;
+                waiting.put(me.id, me);
+                me.send(sealer.seal(Room.WAITING, new byte[0]));
+                sendWaitList();
+            } else {
+                admit(me);
+            }
 
             while (running && me.open) {
-                route(me, channel.receive());
+                SecureChannel.Message m = channel.receive();
+                if (!me.waiting) route(me, m); // people in the waiting room can say nothing yet
             }
         } catch (SecureChannel.WrongCodeException e) {
             sleepQuietly(1000); // slow down code guessing
@@ -308,11 +363,33 @@ final class RoomHub implements RelayLink.HostListener {
             closer.run();
             if (me != null) {
                 me.close();
-                members.remove(me.id);
-                endAllControlFor(me.id);
-                broadcastRoster();
+                if (waiting.remove(me.id) != null) {
+                    sendWaitList();
+                } else if (members.remove(me.id) != null) {
+                    pollVotes.remove(me.id);
+                    endAllControlFor(me.id);
+                    broadcastRoster();
+                    if (poll != null) broadcastPoll();
+                }
             }
         }
+    }
+
+    /** Lets a person into the meeting (straight away, or after the host approved them). */
+    private void admit(Member me) throws IOException {
+        if (members.size() >= Room.MAX_PEOPLE) {
+            me.send(sealer.seal(Room.NOTICE, "This meeting is full.".getBytes(StandardCharsets.UTF_8)));
+            expel(me, null);
+            return;
+        }
+        waiting.remove(me.id);
+        members.put(me.id, me);
+        me.waiting = false;
+        me.send(sealer.seal(Room.WELCOME, Room.intBytes(me.id)));
+        me.send(sealer.seal(Room.ROOM_STATE, new byte[]{(byte) roomFlags}));
+        if (poll != null) me.send(sealer.seal(Room.POLL, Room.encodePoll(pollWithCounts())));
+        broadcastRoster();
+        sendWaitList();
     }
 
     private boolean anyViaInternet() {
@@ -326,7 +403,12 @@ final class RoomHub implements RelayLink.HostListener {
         byte[] body = m.body;
         switch (m.type) {
             case Room.STATE: {
-                from.sharing = Room.readFlag(body, 0);
+                boolean wantsShare = Room.readFlag(body, 0);
+                if (wantsShare && (roomFlags & Room.F_SHARE_LOCKED) != 0 && !isMod(from)) {
+                    wantsShare = false; // the host only lets themselves and co-hosts share
+                    sendTo(from, Room.MOD_ACTION, new byte[]{Room.ACT_STOP_SHARE});
+                }
+                from.sharing = wantsShare;
                 from.micOn = Room.readFlag(body, 1);
                 from.cameraOn = Room.readFlag(body, 2);
                 if (!from.sharing) endAllControlFor(from.id);
@@ -348,6 +430,7 @@ final class RoomHub implements RelayLink.HostListener {
             }
             case Room.AUDIO: {
                 if (!from.micOn || body.length == 0 || body.length > 4 * Room.FRAME_BYTES) break;
+                if (Room.loudness(body, body.length) >= SPEAKING_LOUDNESS) from.lastLoud = System.currentTimeMillis();
                 byte[] wire = sealer.seal(Room.AUDIO, Room.withId(from.id, body));
                 for (Member other : members.values()) {
                     if (other != from && !other.viaInternet()) other.sendVoice(wire);
@@ -402,6 +485,85 @@ final class RoomHub implements RelayLink.HostListener {
                 if (ended && other != null) other.send(sealer.seal(Room.CONTROL_END, Room.intBytes(from.id)));
                 break;
             }
+            case Room.CHAT: {
+                if (body.length < 5 || body.length > 4 + 4 * Room.MAX_CHAT) break;
+                long now = System.currentTimeMillis();
+                if (now - from.lastChat < 250) break; // slow down floods
+                from.lastChat = now;
+                if ((roomFlags & Room.F_CHAT_LOCKED) != 0 && !isMod(from)) break;
+                int target = Room.readInt(body);
+                String text = new String(body, 4, body.length - 4, StandardCharsets.UTF_8).trim();
+                if (text.isEmpty()) break;
+                if (text.length() > Room.MAX_CHAT) text = text.substring(0, Room.MAX_CHAT);
+                byte[] payload = text.getBytes(StandardCharsets.UTF_8);
+                byte[] wire = sealer.seal(Room.CHAT,
+                        ByteBuffer.allocate(8 + payload.length).putInt(from.id).putInt(target).put(payload).array());
+                if (target < 0) {
+                    broadcastWire(null, wire);
+                } else {
+                    Member to = members.get(target);
+                    if (to != null) {
+                        to.send(wire);
+                        if (to != from) from.send(wire);
+                    }
+                }
+                break;
+            }
+            case Room.HAND: {
+                boolean up = Room.readFlag(body, 0);
+                if (from.hand != up) {
+                    from.hand = up;
+                    broadcastRoster();
+                }
+                break;
+            }
+            case Room.REACTION: {
+                if (body.length < 1 || body[0] < 0 || body[0] >= Room.REACTIONS.length) break;
+                long now = System.currentTimeMillis();
+                if (now - from.lastReaction < 400) break;
+                from.lastReaction = now;
+                broadcastWire(null, sealer.seal(Room.REACTION, Room.withId(from.id, body, 0, 1)));
+                break;
+            }
+            case Room.POLL_VOTE: {
+                if (body.length < 8) break;
+                ByteBuffer b = ByteBuffer.wrap(body);
+                int id = b.getInt();
+                int option = b.getInt();
+                Room.Poll p = poll;
+                if (p != null && p.open && p.id == id && option >= 0 && option < p.options.length) {
+                    pollVotes.put(from.id, option);
+                    broadcastPoll();
+                }
+                break;
+            }
+            case Room.WHITEBOARD: {
+                if (body.length < 1) break;
+                if (body[0] == Room.WB_SYNC) {
+                    synchronized (board) {
+                        for (Room.Stroke st : board) {
+                            byte[] stroke = Room.encodeStroke(st.color, st.width, st.points);
+                            byte[] msg = ByteBuffer.allocate(5 + stroke.length)
+                                    .putInt(st.from).put(Room.WB_STROKE).put(stroke).array();
+                            from.send(sealer.seal(Room.WHITEBOARD, msg));
+                        }
+                    }
+                    break;
+                }
+                if (body[0] != Room.WB_STROKE) break; // clearing goes through a host command
+                if ((roomFlags & Room.F_SHARE_LOCKED) != 0 && !isMod(from)) break;
+                Room.Stroke st = Room.decodeStroke(from.id, body, 1);
+                if (st == null) break;
+                synchronized (board) {
+                    board.add(st);
+                    while (board.size() > MAX_BOARD_STROKES) board.removeFirst();
+                }
+                broadcastWire(from, sealer.seal(Room.WHITEBOARD, Room.withId(from.id, body)));
+                break;
+            }
+            case Room.HOST_CMD:
+                hostCommand(from, body);
+                break;
             default:
                 break;
         }
@@ -442,6 +604,236 @@ final class RoomHub implements RelayLink.HostListener {
         } catch (IOException ignored) {
             // Could not build roster.
         }
+    }
+
+    // ------------------------------------------------------------------ host powers
+
+    private static boolean isMod(Member m) {
+        return m.host || m.cohost;
+    }
+
+    private byte[] wire(byte type, byte[] body) {
+        try {
+            return sealer.seal(type, body);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private void sendTo(Member m, byte type, byte[] body) {
+        byte[] w = wire(type, body);
+        if (w != null) m.send(w);
+    }
+
+    /** Sends one locked message to everyone in the room (except skip, if given), Wi-Fi and internet alike. */
+    private void broadcastWire(Member skip, byte[] wire) {
+        if (wire == null) return;
+        for (Member m : members.values()) {
+            if (m != skip && !m.viaInternet()) m.send(wire);
+        }
+        RelayLink r = relay;
+        if (r != null && anyViaInternet()) r.broadcast(skip != null ? skip.relayStream : 0, wire, false);
+    }
+
+    private void hostCommand(Member from, byte[] body) {
+        if (!isMod(from) || body.length < 6) return;
+        byte cmd = body[0];
+        int target = ByteBuffer.wrap(body, 1, 4).getInt();
+        boolean flag = body[5] != 0;
+        Member t = members.get(target);
+        switch (cmd) {
+            case Room.HC_MUTE:
+                if (t != null && !t.host) {
+                    forceMute(t);
+                    broadcastRoster();
+                }
+                break;
+            case Room.HC_MUTE_ALL:
+                for (Member m : members.values()) {
+                    if (!m.host && m != from) forceMute(m);
+                }
+                broadcastRoster();
+                break;
+            case Room.HC_REMOVE:
+                // Nobody can remove the host, and only the host can remove a co-host.
+                if (t != null && !t.host && (!t.cohost || from.host)) expel(t, "The host removed you from the meeting.");
+                break;
+            case Room.HC_LOCK:
+                setFlag(Room.F_LOCKED, flag);
+                break;
+            case Room.HC_CHAT_LOCK:
+                setFlag(Room.F_CHAT_LOCKED, flag);
+                break;
+            case Room.HC_SHARE_LOCK:
+                setFlag(Room.F_SHARE_LOCKED, flag);
+                if (flag) {
+                    for (Member m : members.values()) {
+                        if (m.sharing && !isMod(m)) stopSharing(m);
+                    }
+                    broadcastRoster();
+                }
+                break;
+            case Room.HC_WAITING:
+                setFlag(Room.F_WAITING_ROOM, flag);
+                if (!flag) admitAllWaiting();
+                break;
+            case Room.HC_COHOST:
+                if (from.host && t != null && !t.host) {
+                    t.cohost = flag;
+                    broadcastRoster();
+                    sendWaitList();
+                }
+                break;
+            case Room.HC_STOP_SHARE:
+                if (t != null && !t.host && t.sharing) {
+                    stopSharing(t);
+                    broadcastRoster();
+                }
+                break;
+            case Room.HC_ADMIT: {
+                Member w = waiting.get(target);
+                if (w != null) admitQuietly(w);
+                break;
+            }
+            case Room.HC_DENY: {
+                Member w = waiting.get(target);
+                if (w != null) expel(w, "The host did not let you in.");
+                break;
+            }
+            case Room.HC_ADMIT_ALL:
+                admitAllWaiting();
+                break;
+            case Room.HC_POLL_START:
+                startPoll(body, 6);
+                break;
+            case Room.HC_POLL_END: {
+                Room.Poll p = poll;
+                if (p != null && p.open) {
+                    poll = new Room.Poll(p.id, false, p.question, p.options, p.counts);
+                    broadcastPoll();
+                }
+                break;
+            }
+            case Room.HC_LOWER_HANDS:
+                for (Member m : members.values()) m.hand = false;
+                broadcastRoster();
+                break;
+            case Room.HC_WB_CLEAR:
+                synchronized (board) {
+                    board.clear();
+                }
+                broadcastWire(null, wire(Room.WHITEBOARD,
+                        ByteBuffer.allocate(5).putInt(from.id).put(Room.WB_CLEAR).array()));
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** The hub also switches the member's mic off, so a muted person stays muted even if their app ignores us. */
+    private void forceMute(Member m) {
+        m.micOn = false;
+        sendTo(m, Room.MOD_ACTION, new byte[]{Room.ACT_MUTE});
+    }
+
+    private void stopSharing(Member m) {
+        m.sharing = false;
+        endAllControlFor(m.id);
+        sendTo(m, Room.MOD_ACTION, new byte[]{Room.ACT_STOP_SHARE});
+    }
+
+    private void setFlag(int flag, boolean on) {
+        roomFlags = on ? (roomFlags | flag) : (roomFlags & ~flag);
+        broadcastWire(null, wire(Room.ROOM_STATE, new byte[]{(byte) roomFlags}));
+    }
+
+    /** Tells the person why, then disconnects them a moment later so the message gets through. */
+    private void expel(Member t, String text) {
+        if (text != null) sendTo(t, Room.NOTICE, text.getBytes(StandardCharsets.UTF_8));
+        Thread th = new Thread(() -> {
+            sleepQuietly(400);
+            t.close();
+        }, "kindesk-room-expel");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    private void admitQuietly(Member w) {
+        try {
+            admit(w);
+        } catch (IOException ignored) {
+            // Could not lock message.
+        }
+    }
+
+    private void admitAllWaiting() {
+        for (Member w : new ArrayList<>(waiting.values())) admitQuietly(w);
+    }
+
+    private void sendWaitList() {
+        try {
+            List<Room.Waiting> list = new ArrayList<>();
+            for (Member w : waiting.values()) list.add(new Room.Waiting(w.id, w.name));
+            list.sort((a, b) -> Integer.compare(a.id, b.id));
+            byte[] w = sealer.seal(Room.WAIT_LIST, Room.encodeWaitList(list));
+            for (Member m : members.values()) {
+                if (isMod(m)) m.send(w);
+            }
+        } catch (IOException ignored) {
+            // Could not build the list.
+        }
+    }
+
+    private void startPoll(byte[] body, int offset) {
+        try {
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(body, offset, body.length - offset));
+            String q = in.readUTF().trim();
+            int n = in.readInt();
+            if (q.isEmpty() || n < 2 || n > Room.MAX_POLL_OPTIONS) return;
+            String[] options = new String[n];
+            for (int i = 0; i < n; i++) {
+                options[i] = in.readUTF().trim();
+                if (options[i].isEmpty()) return;
+                if (options[i].length() > 100) options[i] = options[i].substring(0, 100);
+            }
+            if (q.length() > 200) q = q.substring(0, 200);
+            pollVotes.clear();
+            poll = new Room.Poll(++pollSeq, true, q, options, new int[n]);
+            broadcastPoll();
+        } catch (IOException ignored) {
+            // Damaged poll: ignore.
+        }
+    }
+
+    private Room.Poll pollWithCounts() {
+        Room.Poll p = poll;
+        if (p == null) return null;
+        int[] counts = new int[p.options.length];
+        for (Map.Entry<Integer, Integer> e : pollVotes.entrySet()) {
+            if (members.containsKey(e.getKey()) && e.getValue() >= 0 && e.getValue() < counts.length) counts[e.getValue()]++;
+        }
+        return new Room.Poll(p.id, p.open, p.question, p.options, counts);
+    }
+
+    private void broadcastPoll() {
+        try {
+            broadcastWire(null, sealer.seal(Room.POLL, Room.encodePoll(pollWithCounts())));
+        } catch (IOException ignored) {
+            // Could not build the poll.
+        }
+    }
+
+    /** Every quarter second: tell everyone who is talking, but only when it changed. */
+    private void tickSpeaking() {
+        long now = System.currentTimeMillis();
+        Set<Integer> now_ = new HashSet<>();
+        for (Member m : members.values()) {
+            if (m.micOn && now - m.lastLoud <= SPEAKING_MS) now_.add(m.id);
+        }
+        if (now_.equals(lastSpeaking)) return;
+        lastSpeaking = now_;
+        List<Integer> ids = new ArrayList<>(now_);
+        broadcastWire(null, wire(Room.SPEAKING, Room.encodeSpeaking(ids)));
     }
 
     private static void sleepQuietly(long ms) {

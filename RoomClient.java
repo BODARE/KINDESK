@@ -3,6 +3,7 @@ package app.kindesk;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -36,6 +37,41 @@ final class RoomClient {
         void onControlEnded(int otherId);
 
         void onClosed(String reason);
+
+        // Meeting extras. The apps that do not care about them can ignore these.
+
+        default void onChat(int fromId, int targetId, String text) {
+        }
+
+        default void onReaction(int fromId, int index) {
+        }
+
+        /** The host changed the room rules: see Room.F_ flags. */
+        default void onRoomState(int flags) {
+        }
+
+        default void onSpeaking(java.util.Set<Integer> ids) {
+        }
+
+        /** The host muted this device or stopped its screen sharing (Room.ACT_). */
+        default void onModAction(byte action) {
+        }
+
+        /** We are connected but the host has not let us in yet. */
+        default void onWaiting() {
+        }
+
+        /** Host and co-hosts only: who is waiting to come in. */
+        default void onWaitList(List<Room.Waiting> list) {
+        }
+
+        /** The current poll, or null when none is running. */
+        default void onPoll(Room.Poll poll) {
+        }
+
+        /** A pen stroke (stroke != null) or a cleared board (op == Room.WB_CLEAR). */
+        default void onWhiteboard(int fromId, byte op, Room.Stroke stroke) {
+        }
     }
 
     private final Listener listener;
@@ -142,6 +178,49 @@ final class RoomClient {
                         break;
                     case Room.NOTICE:
                         notice = new String(body, StandardCharsets.UTF_8);
+                        break;
+                    case Room.CHAT:
+                        if (body.length > 8) {
+                            ByteBuffer b = ByteBuffer.wrap(body);
+                            int from = b.getInt();
+                            int target = b.getInt();
+                            listener.onChat(from, target, new String(body, 8, body.length - 8, StandardCharsets.UTF_8));
+                        }
+                        break;
+                    case Room.REACTION:
+                        if (body.length >= 5 && body[4] >= 0 && body[4] < Room.REACTIONS.length) {
+                            listener.onReaction(Room.readInt(body), body[4]);
+                        }
+                        break;
+                    case Room.ROOM_STATE:
+                        if (body.length >= 1) listener.onRoomState(body[0] & 0xFF);
+                        break;
+                    case Room.SPEAKING:
+                        listener.onSpeaking(Room.decodeSpeaking(body));
+                        break;
+                    case Room.MOD_ACTION:
+                        if (body.length >= 1) listener.onModAction(body[0]);
+                        break;
+                    case Room.WAITING:
+                        listener.onWaiting();
+                        break;
+                    case Room.WAIT_LIST:
+                        listener.onWaitList(Room.decodeWaitList(body));
+                        break;
+                    case Room.POLL:
+                        listener.onPoll(Room.decodePoll(body));
+                        break;
+                    case Room.WHITEBOARD:
+                        if (body.length >= 5) {
+                            int from = Room.readInt(body);
+                            byte op = body[4];
+                            if (op == Room.WB_CLEAR) {
+                                listener.onWhiteboard(from, op, null);
+                            } else if (op == Room.WB_STROKE) {
+                                Room.Stroke st = Room.decodeStroke(from, body, 5);
+                                if (st != null) listener.onWhiteboard(from, op, st);
+                            }
+                        }
                         break;
                     default:
                         break;
@@ -271,6 +350,52 @@ final class RoomClient {
 
     void endControl(int otherId) {
         enqueue(Room.CONTROL_END, Room.intBytes(otherId));
+    }
+
+    // ------------------------------------------------------------------ meeting extras
+
+    /** target -1 = everyone in the meeting, otherwise one person (private message). */
+    void sendChat(int target, String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) return;
+        if (t.length() > Room.MAX_CHAT) t = t.substring(0, Room.MAX_CHAT);
+        enqueue(Room.CHAT, Room.encodeChat(target, t));
+    }
+
+    void setHand(boolean up) {
+        enqueue(Room.HAND, new byte[]{(byte) (up ? 1 : 0)});
+    }
+
+    void sendReaction(int index) {
+        if (index >= 0 && index < Room.REACTIONS.length) enqueue(Room.REACTION, new byte[]{(byte) index});
+    }
+
+    /** Host and co-host commands. Anyone else's are ignored by the meeting host. */
+    void hostCommand(byte cmd, int target, boolean flag) {
+        enqueue(Room.HOST_CMD, Room.encodeHostCmd(cmd, target, flag, null));
+    }
+
+    void startPoll(String question, List<String> options) {
+        try {
+            enqueue(Room.HOST_CMD, Room.encodeHostCmd(Room.HC_POLL_START, 0, false,
+                    Room.encodePollQuestion(question, options)));
+        } catch (IOException ignored) {
+            // Could not build the poll.
+        }
+    }
+
+    void votePoll(int pollId, int option) {
+        enqueue(Room.POLL_VOTE, java.nio.ByteBuffer.allocate(8).putInt(pollId).putInt(option).array());
+    }
+
+    void sendStroke(int color, float width, float[] points) {
+        byte[] stroke = Room.encodeStroke(color, width, points);
+        enqueue(Room.WHITEBOARD, java.nio.ByteBuffer.allocate(1 + stroke.length).put(Room.WB_STROKE).put(stroke).array());
+    }
+
+    /** Asks the meeting for everything already drawn (when opening the whiteboard). */
+    void requestBoard() {
+        enqueue(Room.WHITEBOARD, new byte[]{Room.WB_SYNC});
     }
 
     void leave() {
