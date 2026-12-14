@@ -73,6 +73,7 @@ jobs:
               id 'com.android.application'
           }
           def ks = System.getenv('KINDESK_KEYSTORE_FILE')
+          def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
           android {
               namespace 'app.kindesk'
               compileSdk 36
@@ -80,8 +81,8 @@ jobs:
                   applicationId "app.kindesk"
                   minSdk 26
                   targetSdk 36
-                  versionCode ((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int) + 100
-                  versionName "1.0." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+                  versionCode runNumber + 100
+                  versionName "1.0.${runNumber}"
               }
               signingConfigs {
                   release {
