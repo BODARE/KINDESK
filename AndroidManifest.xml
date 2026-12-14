@@ -22,6 +22,9 @@
     <!-- Scheduled meetings: reminders still work after the phone restarts -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- GitHub builds only: lets Kindesk open Android's installer for its own update (removed from the Play Store build) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- No contacts, photos, files, SMS or location permissions. -->
 
     <application

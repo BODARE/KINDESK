@@ -87,9 +87,16 @@ public class MainActivity extends Activity {
                 .show());
         col.addView(lang, Ui.wide(this, 12));
 
+        if (!Updater.fromPlayStore(this)) {
+            Button update = Ui.button(this, Lang.t("Check for updates"), false);
+            update.setOnClickListener(v -> Updater.checkSoon(this, true));
+            col.addView(update, Ui.wide(this, 12));
+        }
+
         scroll.addView(col);
         setContentView(scroll);
         Ui.fitSystemBars(this, Ui.PAPER);
         ReminderReceiver.schedule(this);
+        Updater.checkSoon(this, false); // offers the newest version, if there is one
     }
 }
