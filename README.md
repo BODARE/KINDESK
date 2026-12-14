@@ -16,6 +16,9 @@ on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encry
 | Meeting security: lock meeting, waiting room (admit / deny), chat and share limits | Yes | Yes |
 | Polls (host starts, everyone votes, live results) | Yes | Yes |
 | Shared whiteboard | Yes | Yes |
+| Record the meeting (saved as a video on this computer; everyone sees REC) | Sees REC notice | Yes (host / co-host) |
+| Live captions | Makes captions of your speech (Android 13+, on the phone) and shows everyone's | Shows everyone's |
+| Breakout rooms (open, auto-split, move people, visit, message all rooms, close) | Yes (host / co-host) | Yes (host / co-host) |
 | Control a Windows computer after its owner clicks Allow | Tap to click | Full mouse + keyboard |
 
 ## Step 1 (once): start the free Kindesk server on Render

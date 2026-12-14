@@ -18,6 +18,9 @@ final class DeskAudio {
 
     private final AudioFormat format = new AudioFormat(Room.SAMPLE_RATE, 16, 1, true, false);
     private volatile boolean speakerOn;
+    /** Optional listeners for recording: what is played and what the mic sends. */
+    volatile java.util.function.Consumer<byte[]> heardTap;
+    volatile java.util.function.Consumer<byte[]> micTap;
     private volatile boolean micOn;
     private volatile int micLevel;
     private SourceDataLine speaker;
@@ -34,6 +37,8 @@ final class DeskAudio {
             Thread t = new Thread(() -> {
                 while (speakerOn) {
                     byte[] out = mixer.mix();
+                    java.util.function.Consumer<byte[]> tap = heardTap;
+                    if (tap != null) tap.accept(out);
                     line.write(out, 0, out.length); // waits ~20 ms, keeping time
                 }
             }, "kindesk-desk-speaker");
@@ -88,6 +93,8 @@ final class DeskAudio {
                         byte[] packet = new byte[n];
                         System.arraycopy(buf, 0, packet, 0, n);
                         send.accept(packet);
+                        java.util.function.Consumer<byte[]> tap = micTap;
+                        if (tap != null) tap.accept(packet);
                     }
                 }
             }, "kindesk-desk-mic");

@@ -68,6 +68,18 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     MeetingExtras.BoardView boardView;
     int boardColor;
     private Button moreButton;
+    private TextView captionView;
+    private final Runnable captionFade = this::renderCaptions;
+
+    /** In breakout rooms I only see the people in my own room. */
+    static java.util.List<Room.Person> visiblePeople(MeetingSession s) {
+        if (s.roomCount() == 0) return s.people;
+        java.util.List<Room.Person> out = new java.util.ArrayList<>();
+        for (Room.Person p : s.people) {
+            if (p.room == s.myRoom) out.add(p);
+        }
+        return out;
+    }
     private int lastPollShown = -1;
 
     LinearLayout rootLayout() {
@@ -343,6 +355,11 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         header.addView(title);
         countView = Ui.text(this, "", 13, 0xFFC9C5E8, false);
         header.addView(countView);
+        if (s.recording() || s.roomCount() > 0) {
+            String state = (s.recording() ? "\u25CF REC   " : "")
+                    + (s.roomCount() > 0 ? (s.myRoom == 0 ? "Main room" : "Breakout room " + s.myRoom) : "");
+            header.addView(Ui.text(this, state.trim(), 13, s.recording() ? 0xFFFF6B6B : Ui.TEAL, true));
+        }
         if (s.isHost) {
             TextView info = Ui.text(this, "Code: " + s.code + "\n" + Room.inviteLink(savedServer(), s.code)
                     + (s.internetStatus.isEmpty() ? "" : "\n" + s.internetStatus), 14, Ui.TEAL, true);
@@ -362,9 +379,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         tileImages.clear();
         tileOverlays.clear();
         tileCameras.clear();
-        List<Room.Person> people = s.people;
+        List<Room.Person> people = visiblePeople(s);
         if (speakerView && !people.isEmpty()) {
-            buildSpeakerView(s, gridCol);
+            buildSpeakerView(s, gridCol, people);
             people = java.util.Collections.emptyList();
         }
         LinearLayout row = null;
@@ -396,22 +413,31 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         scroll.addView(gridCol);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        captionView = Ui.text(this, "", 15, Ui.PAPER, false);
+        captionView.setGravity(Gravity.CENTER);
+        int cp = Ui.dp(this, 8);
+        captionView.setPadding(cp, cp / 2, cp, cp / 2);
+        captionView.setBackgroundColor(0xCC000000);
+        root.addView(captionView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        renderCaptions();
+
         root.addView(bottomBar(s));
         shownPeopleKey = peopleKey(s);
         updateCount(s);
     }
 
     /** Speaker view: the person sharing or talking large on top, everyone else in a strip below. */
-    private void buildSpeakerView(MeetingSession s, LinearLayout col) {
+    private void buildSpeakerView(MeetingSession s, LinearLayout col, List<Room.Person> visible) {
         Room.Person main = null;
-        for (Room.Person p : s.people) {
+        for (Room.Person p : visible) {
             if (p.sharing && p.id != s.myId) {
                 main = p;
                 break;
             }
         }
         if (main == null) {
-            for (Room.Person p : s.people) {
+            for (Room.Person p : visible) {
                 if (s.speaking.contains(p.id) && p.id != s.myId) {
                     main = p;
                     break;
@@ -419,21 +445,21 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             }
         }
         if (main == null) {
-            for (Room.Person p : s.people) {
+            for (Room.Person p : visible) {
                 if (p.id != s.myId) {
                     main = p;
                     break;
                 }
             }
         }
-        if (main == null) main = s.people.get(0);
+        if (main == null) main = visible.get(0);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 320));
         blp.topMargin = Ui.dp(this, 8);
         col.addView(tile(s, main, false), blp);
         HorizontalScrollView strip = new HorizontalScrollView(this);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        for (Room.Person p : s.people) {
+        for (Room.Person p : visible) {
             if (p.id == main.id) continue;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 150), Ui.dp(this, 110));
             lp.rightMargin = Ui.dp(this, 8);
@@ -672,9 +698,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     private static String peopleKey(MeetingSession s) {
         StringBuilder sb = new StringBuilder();
-        sb.append(s.waiting).append(s.roomFlags).append(s.waitList.size()).append(s.speaking).append('|');
+        sb.append(s.waiting).append(s.roomFlags).append(s.waitList.size()).append(s.speaking).append(s.myRoom).append('|');
         for (Room.Person p : s.people) {
-            sb.append(p.id).append(p.sharing).append(p.micOn).append(p.cameraOn).append(p.host).append(p.cohost).append(p.hand)
+            sb.append(p.id).append(p.sharing).append(p.micOn).append(p.cameraOn).append(p.host).append(p.cohost).append(p.hand).append(p.room)
                     .append(s.controlling.contains(p.id)).append(',');
         }
         return sb.append(s.internetStatus).toString();
@@ -839,6 +865,36 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 }
             }
         });
+    }
+
+    @Override
+    public void captionsChanged() {
+        runOnUiThread(this::renderCaptions);
+    }
+
+    /** Shows the latest captions (last 6 seconds) of the people in my room. */
+    private void renderCaptions() {
+        MeetingSession s = MeetingSession.current;
+        TextView cv = captionView;
+        if (s == null || cv == null) return;
+        cv.removeCallbacks(captionFade);
+        long now = System.currentTimeMillis();
+        StringBuilder sb = new StringBuilder();
+        if (s.showCaptions) {
+            for (java.util.Map.Entry<Integer, String[]> e : s.captions.entrySet()) {
+                if (now - Long.parseLong(e.getValue()[1]) > 6000) {
+                    s.captions.remove(e.getKey());
+                    continue;
+                }
+                String t = e.getValue()[0];
+                if (t.length() > 120) t = "…" + t.substring(t.length() - 120);
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(e.getKey() == s.myId ? "You" : s.nameOf(e.getKey())).append(": ").append(t);
+            }
+        }
+        cv.setText(sb.toString());
+        cv.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);
+        if (sb.length() > 0) cv.postDelayed(captionFade, 1000);
     }
 
     @Override

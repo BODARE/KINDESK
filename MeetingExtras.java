@@ -64,6 +64,37 @@ final class MeetingExtras {
             labels.add("Start a poll");
             actions.add(() -> startPoll(a, s));
         }
+        labels.add(s.showCaptions ? "Hide captions" : "Show captions");
+        actions.add(() -> {
+            s.showCaptions = !s.showCaptions;
+            a.captionsChanged();
+        });
+        labels.add(s.myCaptionsOn() ? "Stop making captions of my speech" : "Make captions of my speech");
+        actions.add(() -> {
+            if (s.myCaptionsOn()) {
+                s.setMyCaptions(false);
+                Toast.makeText(a, "Your speech is no longer captioned.", Toast.LENGTH_SHORT).show();
+            } else if (!CaptionEngine.supported(a)) {
+                Toast.makeText(a, "Captions need Android 13 or newer with on-device speech recognition.",
+                        Toast.LENGTH_LONG).show();
+            } else {
+                s.setMyCaptions(true);
+                Toast.makeText(a, s.micOn ? "Captions on. Speech is turned into text on this phone."
+                        : "Captions on. Turn your mic on to start.", Toast.LENGTH_LONG).show();
+            }
+        });
+        if (s.amMod()) {
+            labels.add(s.roomCount() > 0 ? "Breakout rooms (open)" : "Breakout rooms");
+            actions.add(() -> showBreakout(a, s));
+            labels.add("Record this meeting");
+            actions.add(() -> new AlertDialog.Builder(a)
+                    .setTitle("Recording")
+                    .setMessage("Recording is done in the Kindesk Windows app: press Record there and the meeting "
+                            + "is saved as a video on that computer. Everyone sees when a meeting is being recorded."
+                            + "\n\nOn this phone you can also use Android's own screen recorder.")
+                    .setPositiveButton("OK", null)
+                    .show());
+        }
         labels.add(a.speakerView ? "Switch to gallery view" : "Switch to speaker view");
         actions.add(a::toggleView);
         if (s.isHost) {
@@ -348,6 +379,72 @@ final class MeetingExtras {
                 .setTitle(p.name)
                 .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
                 .setNegativeButton("Close", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------ breakout rooms
+
+    static void showBreakout(MeetingActivity a, MeetingSession s) {
+        int count = s.roomCount();
+        if (count == 0) {
+            String[] choices = new String[Room.MAX_BREAKOUT_ROOMS - 1];
+            for (int i = 0; i < choices.length; i++) choices[i] = (i + 2) + " rooms";
+            new AlertDialog.Builder(a)
+                    .setTitle("Open breakout rooms")
+                    .setItems(choices, (d, which) -> {
+                        s.openBreakout(which + 2);
+                        Toast.makeText(a, "Rooms opened. Everyone except hosts was spread across them.",
+                                Toast.LENGTH_LONG).show();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        String[] items = {"Move someone to a room", "Visit a room", "Message to all rooms", "Close all rooms"};
+        new AlertDialog.Builder(a)
+                .setTitle(count + " breakout rooms are open")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) pickPersonForRoom(a, s, count);
+                    else if (which == 1) pickRoom(a, s, s.myId, count);
+                    else if (which == 2) messageRooms(a, s);
+                    else s.closeBreakout();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private static void pickPersonForRoom(MeetingActivity a, MeetingSession s, int count) {
+        List<String> names = new ArrayList<>();
+        List<Integer> ids = new ArrayList<>();
+        for (Room.Person p : s.people) {
+            if (p.host && p.id != s.myId) continue;
+            names.add(p.name + " · " + (p.room == 0 ? "Main room" : "Room " + p.room));
+            ids.add(p.id);
+        }
+        new AlertDialog.Builder(a)
+                .setTitle("Move who?")
+                .setItems(names.toArray(new String[0]), (d, which) -> pickRoom(a, s, ids.get(which), count))
+                .show();
+    }
+
+    private static void pickRoom(MeetingActivity a, MeetingSession s, int personId, int count) {
+        String[] rooms = new String[count + 1];
+        rooms[0] = "Main room";
+        for (int i = 1; i <= count; i++) rooms[i] = "Room " + i;
+        new AlertDialog.Builder(a)
+                .setTitle("Choose a room")
+                .setItems(rooms, (d, which) -> s.moveToRoom(personId, which))
+                .show();
+    }
+
+    private static void messageRooms(MeetingActivity a, MeetingSession s) {
+        EditText input = Ui.input(a, "Message, e.g. 5 minutes left", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        new AlertDialog.Builder(a)
+                .setTitle("Message to all rooms")
+                .setView(input)
+                .setPositiveButton("Send", (d, w) -> s.messageAllRooms(input.getText().toString()))
+                .setNegativeButton("Cancel", null)
                 .show();
     }
 

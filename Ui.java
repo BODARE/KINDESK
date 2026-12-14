@@ -13,7 +13,7 @@ import android.widget.TextView;
 /** Small helpers so every screen uses the same Kindesk colours and shapes. */
 final class Ui {
 
-    static final int VIOLET = 0xFF5B3DF5;
+    static final int VIOLET = 0xFF6B2BE0;
     static final int TEAL = 0xFF13C2B3;
     static final int INK = 0xFF14112E;
     static final int PAPER = 0xFFF7F6FB;

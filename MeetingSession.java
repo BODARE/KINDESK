@@ -36,6 +36,10 @@ final class MeetingSession implements RoomClient.Listener {
         /** New chat message, reaction, poll, whiteboard stroke or waiting-room change. */
         default void extrasChanged(String toastText) {
         }
+
+        /** Captions changed (show or hide the caption line). */
+        default void captionsChanged() {
+        }
     }
 
     /** One chat line as shown on the phone. */
@@ -91,6 +95,14 @@ final class MeetingSession implements RoomClient.Listener {
     volatile Room.Poll poll;
     final Set<Integer> votedPolls = ConcurrentHashMap.newKeySet();
     final java.util.List<Room.Stroke> strokes = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    // Captions and breakout rooms
+    /** Latest caption per person: {text, time}. */
+    final Map<Integer, String[]> captions = new ConcurrentHashMap<>();
+    volatile boolean showCaptions = true;
+    private volatile CaptionEngine captionEngine;
+    private long lastPartialSent;
+    volatile int myRoom;
 
     private volatile boolean speakerOn;
     private AudioTrack track;
@@ -231,6 +243,8 @@ final class MeetingSession implements RoomClient.Listener {
                 while (micOn) {
                     int n = r.read(buf, 0, buf.length);
                     if (n <= 0) continue;
+                    CaptionEngine ce = captionEngine;
+                    if (ce != null) ce.feed(buf, n);
                     long now = System.currentTimeMillis();
                     if (Room.loudness(buf, n) >= SILENCE) lastLoud = now;
                     if (now - lastLoud <= KEEP_SENDING_MS) {
@@ -306,6 +320,9 @@ final class MeetingSession implements RoomClient.Listener {
     }
 
     private void shutDown() {
+        CaptionEngine ce = captionEngine;
+        captionEngine = null;
+        if (ce != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(ce::stop);
         setMicQuietly();
         speakerOn = false;
         AudioTrack t = track;
@@ -422,6 +439,69 @@ final class MeetingSession implements RoomClient.Listener {
         if (u != null) u.extrasChanged(toast);
     }
 
+    // ------------------------------------------------------------------ captions, recording, breakout
+
+    boolean recording() {
+        return flag(Room.F_RECORDING);
+    }
+
+    int roomCount() {
+        return Room.breakoutCount(roomFlags);
+    }
+
+    boolean myCaptionsOn() {
+        CaptionEngine ce = captionEngine;
+        return ce != null && ce.isRunning();
+    }
+
+    /** Turns making captions of MY speech on or off. Call on the main thread. */
+    void setMyCaptions(boolean on) {
+        if (!on) {
+            CaptionEngine ce = captionEngine;
+            captionEngine = null;
+            if (ce != null) ce.stop();
+            return;
+        }
+        if (captionEngine != null) return;
+        CaptionEngine ce = new CaptionEngine(app, new CaptionEngine.Listener() {
+            @Override
+            public void onCaption(String text, boolean isFinal) {
+                if (!micOn) return; // captions only while my microphone is on
+                long now = System.currentTimeMillis();
+                if (!isFinal && now - lastPartialSent < 300) return;
+                lastPartialSent = now;
+                client.sendCaption(text, isFinal);
+                captions.put(myId, new String[]{text, String.valueOf(now)});
+                Ui u = ui;
+                if (u != null) u.captionsChanged();
+            }
+
+            @Override
+            public void onCaptionsUnavailable(String reason) {
+                captionEngine = null;
+                extras(reason);
+            }
+        });
+        captionEngine = ce;
+        ce.start();
+    }
+
+    void openBreakout(int rooms) {
+        client.openBreakout(rooms, true);
+    }
+
+    void moveToRoom(int personId, int room) {
+        client.moveToRoom(personId, room);
+    }
+
+    void closeBreakout() {
+        client.closeBreakout();
+    }
+
+    void messageAllRooms(String text) {
+        if (text != null && !text.trim().isEmpty()) client.broadcastToRooms(text.trim());
+    }
+
     // ------------------------------------------------------------------ room events
 
     @Override
@@ -439,6 +519,12 @@ final class MeetingSession implements RoomClient.Listener {
     @Override
     public void onRoster(List<Room.Person> list) {
         people = list;
+        Room.Person me = person(myId);
+        int room = me != null ? me.room : 0;
+        if (room != myRoom) {
+            myRoom = room;
+            extras(room == 0 ? "You are back in the main room." : "You are now in breakout room " + room + ".");
+        }
         for (Integer id : screens.keySet()) {
             Room.Person p = person(id);
             if (p == null || (!p.sharing && id != myId)) screens.remove(id);
@@ -475,6 +561,11 @@ final class MeetingSession implements RoomClient.Listener {
 
     @Override
     public void onChat(int fromId, int targetId, String text) {
+        if (targetId == Room.CHAT_BROADCAST) {
+            chat.add(new ChatLine(fromId, -1, nameOf(fromId), "[To all rooms] " + text));
+            extras("Message to all rooms from " + nameOf(fromId) + ": " + text);
+            return;
+        }
         chat.add(new ChatLine(fromId, targetId, nameOf(fromId), text));
         while (chat.size() > 300) chat.remove(0);
         if (fromId != myId) {
@@ -484,6 +575,13 @@ final class MeetingSession implements RoomClient.Listener {
         } else {
             extras(null);
         }
+    }
+
+    @Override
+    public void onCaption(int fromId, boolean isFinal, String text) {
+        captions.put(fromId, new String[]{text, String.valueOf(System.currentTimeMillis())});
+        Ui u = ui;
+        if (u != null) u.captionsChanged();
     }
 
     @Override
@@ -497,7 +595,11 @@ final class MeetingSession implements RoomClient.Listener {
         int before = roomFlags;
         roomFlags = flags;
         String note = null;
-        if ((flags & Room.F_CHAT_LOCKED) != (before & Room.F_CHAT_LOCKED)) {
+        if ((flags & Room.F_RECORDING) != (before & Room.F_RECORDING)) {
+            note = (flags & Room.F_RECORDING) != 0 ? "This meeting is being recorded." : "Recording stopped.";
+        } else if (Room.breakoutCount(flags) != Room.breakoutCount(before)) {
+            note = Room.breakoutCount(flags) > 0 ? "Breakout rooms are open." : "Breakout rooms are closed.";
+        } else if ((flags & Room.F_CHAT_LOCKED) != (before & Room.F_CHAT_LOCKED)) {
             note = (flags & Room.F_CHAT_LOCKED) != 0 ? "The host limited chat to hosts." : "Everyone can chat again.";
         } else if ((flags & Room.F_SHARE_LOCKED) != (before & Room.F_SHARE_LOCKED)) {
             note = (flags & Room.F_SHARE_LOCKED) != 0 ? "Only hosts can share now." : "Everyone can share again.";

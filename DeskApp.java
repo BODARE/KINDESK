@@ -10,6 +10,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
@@ -41,7 +42,7 @@ import javax.swing.border.EmptyBorder;
  */
 public final class DeskApp {
 
-    static final Color VIOLET = new Color(0x5B3DF5);
+    static final Color VIOLET = new Color(0x6B2BE0);
     static final Color TEAL = new Color(0x13C2B3);
     static final Color INK = new Color(0x14112E);
     static final Color INK_2 = new Color(0x1D1942);
@@ -255,29 +256,39 @@ public final class DeskApp {
         }
     }
 
+    /** The Kindesk logo picture (bundled in the app); null if missing. */
+    private static final BufferedImage LOGO = loadLogo();
+
+    private static BufferedImage loadLogo() {
+        try (java.io.InputStream in = DeskApp.class.getResourceAsStream("logo.png")) {
+            return in == null ? null : javax.imageio.ImageIO.read(in);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** The Kindesk logo: violet rounded square with a white "K" and dot. */
     static void paintLogo(Graphics2D g0, int size) {
         Graphics2D g = (Graphics2D) g0.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        if (LOGO != null) {
+            g.drawImage(LOGO, 0, 0, size, size, null);
+            g.dispose();
+            return;
+        }
+        // Drawn version of the same logo (used if the picture is missing).
         float s = size / 200f;
         g.scale(s, s);
-        // Kindesk logo: violet tile, white shield (trust), two linked rings (connection).
         g.setColor(VIOLET);
-        g.fill(new RoundRectangle2D.Float(0, 0, 200, 200, 96, 96));
-        Path2D shield = new Path2D.Float();
-        shield.moveTo(100, 28);
-        shield.lineTo(154, 46);
-        shield.lineTo(154, 96);
-        shield.curveTo(154, 132, 131, 158, 100, 174);
-        shield.curveTo(69, 158, 46, 132, 46, 96);
-        shield.lineTo(46, 46);
-        shield.closePath();
+        g.fill(new RoundRectangle2D.Float(0, 0, 200, 200, 90, 90));
         g.setColor(PAPER);
-        g.fill(shield);
-        g.setStroke(new BasicStroke(9));
-        g.setColor(VIOLET);
-        g.draw(new Ellipse2D.Float(66, 84, 40, 40));
-        g.setColor(TEAL);
-        g.draw(new Ellipse2D.Float(94, 84, 40, 40));
+        g.setStroke(new BasicStroke(22, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(new Line2D.Float(68, 36, 68, 114));
+        g.draw(new Line2D.Float(68, 106, 136, 36));
+        g.draw(new Line2D.Float(79, 83, 136, 154));
+        g.fill(new Ellipse2D.Float(55, 137, 26, 26));
         g.dispose();
     }
 

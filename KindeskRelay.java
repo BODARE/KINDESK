@@ -284,6 +284,13 @@ public final class KindeskRelay {
                         }
                         break;
                     }
+                    case RelayLink.SCREEN_TO: {
+                        if (m.length < 9) break;
+                        int key = ByteBuffer.wrap(m, 5, 4).getInt();
+                        Conn member = room.members.get(stream);
+                        if (member != null) member.sendScreen(key, RelayLink.frame(RelayLink.DATA, 0, Room.tail(m, 9)));
+                        break;
+                    }
                     case RelayLink.CLOSE: {
                         Conn member = room.members.remove(stream);
                         if (member != null) member.close();
@@ -371,15 +378,15 @@ public final class KindeskRelay {
             + "display:flex;min-height:100vh;align-items:center;justify-content:center}"
             + ".card{background:#F7F6FB;color:#14112E;border-radius:24px;padding:32px 28px;max-width:420px;width:88%;text-align:center}"
             + ".logo{width:72px;height:72px}h1{font-size:26px;margin:14px 0 6px}p{color:#4B4766;line-height:1.5;margin:8px 0}"
-            + ".code{font-size:30px;font-weight:800;letter-spacing:3px;color:#5B3DF5;background:#ECEAF6;border-radius:14px;padding:14px;margin:18px 0}"
+            + ".code{font-size:30px;font-weight:800;letter-spacing:3px;color:#6B2BE0;background:#ECEAF6;border-radius:14px;padding:14px;margin:18px 0}"
             + "a.btn,button{display:block;width:100%;box-sizing:border-box;border:0;border-radius:14px;padding:15px;font-size:17px;"
             + "font-weight:700;margin:10px 0;text-decoration:none;cursor:pointer}"
-            + ".primary{background:#5B3DF5;color:#F7F6FB}.soft{background:#ECEAF6;color:#5B3DF5}"
+            + ".primary{background:#6B2BE0;color:#F7F6FB}.soft{background:#ECEAF6;color:#6B2BE0}"
             + ".small{font-size:13px;color:#4B4766;margin-top:18px}</style></head><body><div class=\"card\">"
-            + "<svg class=\"logo\" viewBox=\"0 0 200 200\" aria-label=\"Kindesk\"><rect width=\"200\" height=\"200\" rx=\"48\" fill=\"#5B3DF5\"/>"
-            + "<path d=\"M100,28 L154,46 L154,96 C154,132 131,158 100,174 C69,158 46,132 46,96 L46,46 Z\" fill=\"#F7F6FB\"/>"
-            + "<circle cx=\"86\" cy=\"104\" r=\"20\" fill=\"none\" stroke=\"#5B3DF5\" stroke-width=\"9\"/>"
-            + "<circle cx=\"114\" cy=\"104\" r=\"20\" fill=\"none\" stroke=\"#13C2B3\" stroke-width=\"9\"/></svg>"
+            + "<svg class=\"logo\" viewBox=\"0 0 200 200\" aria-label=\"Kindesk\"><rect width=\"200\" height=\"200\" rx=\"45\" fill=\"#6B2BE0\"/>"
+            + "<g stroke=\"#FFFFFF\" stroke-width=\"22\" stroke-linecap=\"round\" fill=\"none\">"
+            + "<line x1=\"68\" y1=\"36\" x2=\"68\" y2=\"114\"/><line x1=\"68\" y1=\"106\" x2=\"136\" y2=\"36\"/>"
+            + "<line x1=\"79\" y1=\"83\" x2=\"136\" y2=\"154\"/></g><circle cx=\"68\" cy=\"150\" r=\"13\" fill=\"#FFFFFF\"/></svg>"
             + "<h1>Join the meeting</h1><p>You have been invited to a Kindesk meeting.</p>"
             + "<div class=\"code\" id=\"code\">\u2014</div>"
             + "<a class=\"btn primary\" id=\"open\" href=\"#\">Open in Kindesk app</a>"
