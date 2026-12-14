@@ -11,6 +11,8 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GraphicsDevice;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
@@ -27,6 +29,7 @@ import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,8 +41,10 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
@@ -70,6 +75,35 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
     private boolean leaving;
     private int focusId = -1;
 
+    // meeting extras: chat, people, hands, reactions, views, polls, whiteboard
+    private final DeskExtras.Meeting facade;
+    private final DeskExtras.SidePanel side;
+    private final JPanel sideHolder = new JPanel(new BorderLayout());
+    private volatile int flags;
+    private Room.Poll poll;
+    private List<Room.Waiting> waitList = new ArrayList<>();
+    private volatile Set<Integer> speaking = new HashSet<>();
+    private int featuredSpeaker = -1;
+    private int viewMode; // 0 gallery, 1 speaker, 2 side by side
+    private boolean handUp;
+    private boolean sideOpen;
+    private int unreadChat;
+    private DeskExtras.Board board;
+    private DeskExtras.PollWindow pollWindow;
+    private long lastBoardToast;
+    private boolean fullScreen;
+    private volatile long lastMouse = System.currentTimeMillis();
+    private JPanel bottomPanel;
+    private final JLabel reactionLabel = DeskApp.label(" ", Font.BOLD, 18, DeskApp.PAPER);
+    private final JButton chatButton = DeskApp.button("Chat", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton peopleButton = DeskApp.button("People", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton handButton = DeskApp.button("Raise hand", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton reactButton = DeskApp.button("React", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton viewButton = DeskApp.button("View: Gallery", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton boardButton = DeskApp.button("Whiteboard", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton pollButton = DeskApp.button("Poll", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton fullButton = DeskApp.button("Full screen", DeskApp.INK_2, DeskApp.PAPER);
+
     private final JPanel grid = new JPanel();
     private final CardLayout cards = new CardLayout();
     private final JPanel center = new JPanel(cards);
@@ -93,6 +127,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         this.hub = hub;
         this.server = server;
         this.client = new RoomClient(this);
+        this.facade = new Facade();
+        this.side = new DeskExtras.SidePanel(facade);
         setIconImages(DeskApp.logoIcons());
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -139,6 +175,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         brand.add(DeskApp.label("Kindesk meeting", Font.BOLD, 17, DeskApp.PAPER));
         brand.add(countLabel);
         header.add(brand, BorderLayout.WEST);
+        reactionLabel.setHorizontalAlignment(JLabel.CENTER);
+        header.add(reactionLabel, BorderLayout.CENTER);
         if (hub != null) {
             String addr = String.join("  or  ", Net.localAddresses());
             if (addr.isEmpty()) addr = "connect to Wi-Fi";
@@ -188,20 +226,68 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         JPanel bottom = new JPanel(new BorderLayout());
         bottom.setBackground(DeskApp.INK);
         bottom.setBorder(new EmptyBorder(10, 16, 14, 16));
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
+        JPanel buttons = new JPanel();
         buttons.setOpaque(false);
+        buttons.setLayout(new javax.swing.BoxLayout(buttons, javax.swing.BoxLayout.Y_AXIS));
+        JPanel row1 = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
+        row1.setOpaque(false);
+        JPanel row2 = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
+        row2.setOpaque(false);
         micButton.addActionListener(e -> toggleMic());
         shareButton.addActionListener(e -> toggleShare());
+        chatButton.addActionListener(e -> toggleSide(0));
+        peopleButton.addActionListener(e -> toggleSide(1));
+        handButton.addActionListener(e -> toggleHand());
+        reactButton.addActionListener(e -> showReactMenu(reactButton));
+        viewButton.addActionListener(e -> showViewMenu(viewButton));
+        boardButton.addActionListener(e -> openBoard());
+        pollButton.addActionListener(e -> pollPressed());
+        fullButton.addActionListener(e -> toggleFullScreen());
         JButton leave = DeskApp.button(hub != null ? "End meeting" : "Leave", DeskApp.RED, DeskApp.PAPER);
         leave.addActionListener(e -> askToLeave());
-        buttons.add(micButton);
-        buttons.add(shareButton);
-        buttons.add(leave);
+        row1.add(micButton);
+        row1.add(shareButton);
+        row1.add(chatButton);
+        row1.add(peopleButton);
+        row1.add(handButton);
+        row1.add(reactButton);
+        row2.add(viewButton);
+        row2.add(boardButton);
+        row2.add(pollButton);
+        row2.add(fullButton);
+        row2.add(leave);
+        buttons.add(row1);
+        buttons.add(javax.swing.Box.createVerticalStrut(8));
+        buttons.add(row2);
         bottom.add(buttons, BorderLayout.CENTER);
         bottom.add(toast, BorderLayout.SOUTH);
         toast.setHorizontalAlignment(JLabel.CENTER);
         toast.setBorder(new EmptyBorder(8, 0, 0, 0));
         root.add(bottom, BorderLayout.SOUTH);
+        bottomPanel = bottom;
+        sideHolder.setOpaque(false);
+        sideHolder.add(side, BorderLayout.CENTER);
+        sideHolder.setVisible(false);
+        root.add(sideHolder, BorderLayout.EAST);
+
+        // F11 toggles full screen; Escape leaves it. Moving the mouse shows the toolbar again.
+        javax.swing.JRootPane rp = getRootPane();
+        rp.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(javax.swing.KeyStroke.getKeyStroke("F11"), "kdFull");
+        rp.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(javax.swing.KeyStroke.getKeyStroke("ESCAPE"), "kdEsc");
+        rp.getActionMap().put("kdFull", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                toggleFullScreen();
+            }
+        });
+        rp.getActionMap().put("kdEsc", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (fullScreen) toggleFullScreen();
+            }
+        });
+        Toolkit.getDefaultToolkit().addAWTEventListener(ev -> lastMouse = System.currentTimeMillis(),
+                java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK);
 
         setContentPane(root);
         rebuildGrid();
@@ -211,24 +297,59 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         grid.removeAll();
         List<Integer> ids = new ArrayList<>(people.keySet());
         if (ids.isEmpty()) ids.add(-1);
-        int n = ids.size();
-        int cols = (int) Math.ceil(Math.sqrt(n));
-        int rows = (int) Math.ceil(n / (double) cols);
-        grid.setLayout(new GridLayout(rows, cols, 12, 12));
         Map<Integer, Tile> keep = new LinkedHashMap<>();
         for (int id : ids) {
             Tile t = tiles.get(id);
             if (t == null) t = new Tile(id, false);
             keep.put(id, t);
-            grid.add(t);
         }
         tiles.clear();
         tiles.putAll(keep);
+        int n = ids.size();
+        int big = viewMode == 0 || n < 2 ? -1 : featuredId(ids);
+        if (big < 0 || !tiles.containsKey(big)) {
+            // Gallery: everyone the same size.
+            int cols = (int) Math.ceil(Math.sqrt(n));
+            int rows = (int) Math.ceil(n / (double) cols);
+            grid.setLayout(new GridLayout(rows, cols, 12, 12));
+            for (int id : ids) grid.add(tiles.get(id));
+        } else {
+            // Speaker view (talker big, others in a row) or side by side (shared screen big, others in a column).
+            JPanel strip = new JPanel(viewMode == 1 ? new GridLayout(1, n - 1, 10, 10) : new GridLayout(n - 1, 1, 10, 10));
+            strip.setOpaque(false);
+            for (int id : ids) {
+                if (id != big) strip.add(tiles.get(id));
+            }
+            grid.setLayout(new BorderLayout(10, 10));
+            grid.add(tiles.get(big), BorderLayout.CENTER);
+            if (viewMode == 1) {
+                strip.setPreferredSize(new Dimension(0, 150));
+                grid.add(strip, BorderLayout.SOUTH);
+            } else {
+                strip.setPreferredSize(new Dimension(260, 0));
+                grid.add(strip, BorderLayout.EAST);
+            }
+        }
         countLabel.setText(people.isEmpty() ? "Connecting…"
                 : people.size() == 1 ? "1 person" : people.size() + " people");
         grid.revalidate();
         grid.repaint();
         updateFocusBar();
+    }
+
+    /** Who gets the big picture in speaker view (the talker) or side by side (whoever shares a screen). */
+    private int featuredId(List<Integer> ids) {
+        if (viewMode == 2) {
+            for (int id : ids) {
+                Room.Person p = people.get(id);
+                if (p != null && p.sharing) return id;
+            }
+        }
+        if (featuredSpeaker >= 0 && ids.contains(featuredSpeaker)) return featuredSpeaker;
+        for (int id : ids) {
+            if (id != myId) return id;
+        }
+        return ids.get(0);
     }
 
     private void showGrid() {
@@ -277,6 +398,13 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         for (Tile t : tiles.values()) t.repaint();
         if (focusId >= 0) focusTile.repaint();
         if (audio.isMicOn()) micButton.setText("Mic on " + "|".repeat(Math.max(1, audio.micLevel() / 12)));
+        if (bottomPanel != null) {
+            boolean hide = fullScreen && System.currentTimeMillis() - lastMouse > 3000;
+            if (bottomPanel.isVisible() == hide) {
+                bottomPanel.setVisible(!hide);
+                revalidate();
+            }
+        }
     }
 
     /** Lets people on other networks join with just the code. Runs in the background. */
@@ -501,6 +629,11 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
                 if (!p.canBeControlled()) controlling.remove(p.id);
             }
             rebuildGrid();
+            Room.Person me = people.get(myId);
+            handUp = me != null && me.hand;
+            side.refresh();
+            if (board != null) board.refreshRules();
+            updateExtraButtons();
         });
     }
 
@@ -617,6 +750,281 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         });
     }
 
+    // ------------------------------------------------------------------ meeting extras
+
+    private final class Facade implements DeskExtras.Meeting {
+        @Override
+        public RoomClient client() {
+            return client;
+        }
+
+        @Override
+        public int myId() {
+            return myId;
+        }
+
+        @Override
+        public Map<Integer, Room.Person> people() {
+            return people;
+        }
+
+        @Override
+        public int flags() {
+            return flags;
+        }
+
+        @Override
+        public boolean iAmMod() {
+            Room.Person p = people.get(myId);
+            return p != null && p.isMod();
+        }
+
+        @Override
+        public boolean iAmHost() {
+            Room.Person p = people.get(myId);
+            return p != null && p.host;
+        }
+
+        @Override
+        public List<Room.Waiting> waiting() {
+            return waitList;
+        }
+    }
+
+    private void toggleSide(int tab) {
+        if (sideOpen && side.selectedTab() == tab) {
+            sideOpen = false;
+        } else {
+            sideOpen = true;
+            side.showTab(tab);
+            if (tab == 0) unreadChat = 0;
+        }
+        sideHolder.setVisible(sideOpen);
+        updateExtraButtons();
+        revalidate();
+        repaint();
+    }
+
+    private void toggleHand() {
+        handUp = !handUp;
+        client.setHand(handUp);
+        updateExtraButtons();
+    }
+
+    private void showReactMenu(java.awt.Component anchor) {
+        JPopupMenu menu = new JPopupMenu();
+        for (int i = 0; i < Room.REACTIONS.length; i++) {
+            final int index = i;
+            JMenuItem item = new JMenuItem(Room.REACTIONS[i] + "  " + Room.REACTION_NAMES[i]);
+            item.setFont(DeskApp.font(Font.PLAIN, 16));
+            item.addActionListener(e -> client.sendReaction(index));
+            menu.add(item);
+        }
+        menu.show(anchor, 0, -(Room.REACTIONS.length * 30 + 8));
+    }
+
+    private void showViewMenu(java.awt.Component anchor) {
+        JPopupMenu menu = new JPopupMenu();
+        String[] names = {"Gallery view (everyone)", "Speaker view (who is talking)", "Side by side (shared screen)"};
+        for (int i = 0; i < names.length; i++) {
+            final int mode = i;
+            JMenuItem item = new JMenuItem(names[i] + (i == viewMode ? "  ✓" : ""));
+            item.addActionListener(e -> setView(mode));
+            menu.add(item);
+        }
+        menu.show(anchor, 0, -(names.length * 28 + 8));
+    }
+
+    private void setView(int mode) {
+        viewMode = mode;
+        showGrid();
+        rebuildGrid();
+        updateExtraButtons();
+    }
+
+    private void toggleFullScreen() {
+        GraphicsDevice gd = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice();
+        fullScreen = !fullScreen;
+        lastMouse = System.currentTimeMillis();
+        gd.setFullScreenWindow(fullScreen ? this : null);
+        if (!fullScreen) bottomPanel.setVisible(true);
+        updateExtraButtons();
+        revalidate();
+        repaint();
+    }
+
+    private void openBoard() {
+        if (board == null) {
+            board = new DeskExtras.Board(this, facade);
+        } else {
+            board.resync();
+        }
+        board.setVisible(true);
+        board.toFront();
+    }
+
+    private void pollPressed() {
+        if (facade.iAmMod() && (poll == null || !poll.open)) {
+            DeskExtras.showCreatePoll(this, facade);
+        } else {
+            openPollWindow();
+        }
+    }
+
+    private void openPollWindow() {
+        if (pollWindow == null) pollWindow = new DeskExtras.PollWindow(this, facade);
+        pollWindow.update(poll);
+        pollWindow.setVisible(true);
+        pollWindow.toFront();
+    }
+
+    private void updateExtraButtons() {
+        chatButton.setText(unreadChat > 0 ? "Chat (" + unreadChat + ")" : "Chat");
+        chatButton.setBackground(sideOpen && side.selectedTab() == 0 ? DeskApp.VIOLET : DeskApp.INK_2);
+        String waiting = facade.iAmMod() && !waitList.isEmpty() ? " · " + waitList.size() + " waiting" : "";
+        peopleButton.setText("People (" + people.size() + ")" + waiting);
+        peopleButton.setBackground(sideOpen && side.selectedTab() == 1 ? DeskApp.VIOLET : DeskApp.INK_2);
+        handButton.setText(handUp ? "Lower hand" : "Raise hand");
+        handButton.setBackground(handUp ? DeskApp.TEAL : DeskApp.INK_2);
+        handButton.setForeground(handUp ? DeskApp.INK : DeskApp.PAPER);
+        viewButton.setText(viewMode == 0 ? "View: Gallery" : viewMode == 1 ? "View: Speaker" : "View: Side by side");
+        fullButton.setText(fullScreen ? "Exit full screen" : "Full screen");
+        pollButton.setText(poll != null && poll.open ? "Poll (open)" : "Poll");
+    }
+
+    private void showReaction(String text) {
+        reactionLabel.setText(text);
+        Timer t = new Timer(3000, e -> {
+            if (text.equals(reactionLabel.getText())) reactionLabel.setText(" ");
+        });
+        t.setRepeats(false);
+        t.start();
+    }
+
+    private static String clip(String text) {
+        return text.length() > 60 ? text.substring(0, 60) + "…" : text;
+    }
+
+    @Override
+    public void onChat(int fromId, int targetId, String text) {
+        SwingUtilities.invokeLater(() -> {
+            side.addChat(fromId, targetId, text);
+            if (fromId != myId && !(sideOpen && side.selectedTab() == 0)) {
+                unreadChat++;
+                Room.Person p = people.get(fromId);
+                showToast((p != null ? p.name : "Someone") + ": " + clip(text));
+                updateExtraButtons();
+            }
+        });
+    }
+
+    @Override
+    public void onReaction(int fromId, int index) {
+        SwingUtilities.invokeLater(() -> {
+            Room.Person p = people.get(fromId);
+            showReaction((fromId == myId ? "You" : p != null ? p.name : "Someone") + " · "
+                    + Room.REACTION_NAMES[index] + " " + Room.REACTIONS[index]);
+        });
+    }
+
+    @Override
+    public void onRoomState(int f) {
+        SwingUtilities.invokeLater(() -> {
+            int old = flags;
+            flags = f;
+            if ((f & Room.F_LOCKED) != (old & Room.F_LOCKED)) {
+                showToast((f & Room.F_LOCKED) != 0 ? "The meeting is locked: nobody new can join." : "The meeting is unlocked.");
+            }
+            if ((f & Room.F_CHAT_LOCKED) != (old & Room.F_CHAT_LOCKED) && !facade.iAmMod()) {
+                showToast((f & Room.F_CHAT_LOCKED) != 0 ? "The host turned chat off." : "Chat is on again.");
+            }
+            if ((f & Room.F_SHARE_LOCKED) != (old & Room.F_SHARE_LOCKED) && !facade.iAmMod()) {
+                showToast((f & Room.F_SHARE_LOCKED) != 0 ? "Only the host can share or draw now." : "Everyone can share and draw again.");
+            }
+            side.refresh();
+            if (board != null) board.refreshRules();
+        });
+    }
+
+    @Override
+    public void onSpeaking(Set<Integer> ids) {
+        SwingUtilities.invokeLater(() -> {
+            speaking = ids;
+            Set<Integer> others = new HashSet<>(ids);
+            others.remove(myId);
+            if (!others.isEmpty() && !others.contains(featuredSpeaker)) {
+                featuredSpeaker = java.util.Collections.min(others);
+                if (viewMode == 1) rebuildGrid();
+            }
+            repaintSpeaking();
+        });
+    }
+
+    @Override
+    public void onModAction(byte action) {
+        SwingUtilities.invokeLater(() -> {
+            if (action == Room.ACT_MUTE) {
+                if (audio.isMicOn()) {
+                    audio.setMic(false, null);
+                    micButton.setText("Mic off");
+                    micButton.setBackground(DeskApp.INK_2);
+                    client.sendState(share.isRunning(), false, false);
+                }
+                showToast("The host muted you. Click Mic to talk again.");
+            } else if (action == Room.ACT_STOP_SHARE) {
+                if (share.isRunning()) stopSharing();
+                showToast("The host stopped your screen sharing.");
+            }
+        });
+    }
+
+    @Override
+    public void onWaiting() {
+        SwingUtilities.invokeLater(() -> {
+            countLabel.setText("Waiting for the host to let you in…");
+            showToast("You are in the waiting room. The host will let you in soon.");
+        });
+    }
+
+    @Override
+    public void onWaitList(List<Room.Waiting> list) {
+        SwingUtilities.invokeLater(() -> {
+            if (list.size() > waitList.size()) {
+                showToast(list.get(list.size() - 1).name + " is waiting to join. Open People to let them in.");
+            }
+            waitList = list;
+            side.refresh();
+            updateExtraButtons();
+        });
+    }
+
+    @Override
+    public void onPoll(Room.Poll p) {
+        SwingUtilities.invokeLater(() -> {
+            poll = p;
+            if (pollWindow == null) pollWindow = new DeskExtras.PollWindow(this, facade);
+            boolean fresh = pollWindow.update(p);
+            if (p != null && p.open && fresh) {
+                pollWindow.setVisible(true);
+                pollWindow.toFront();
+            }
+            updateExtraButtons();
+        });
+    }
+
+    @Override
+    public void onWhiteboard(int fromId, byte op, Room.Stroke stroke) {
+        SwingUtilities.invokeLater(() -> {
+            if (board != null && board.isVisible()) {
+                if (stroke != null) board.add(stroke);
+                else board.clear();
+            } else if (stroke != null && System.currentTimeMillis() - lastBoardToast > 15000) {
+                lastBoardToast = System.currentTimeMillis();
+                showToast("Someone is drawing on the whiteboard. Click Whiteboard to see it.");
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ one screen tile
 
     private final class Tile extends JComponent {
@@ -707,21 +1115,24 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             }
 
             if (p != null) {
-                boolean speaking = audio.mixer.isSpeaking(p.id) || (p.id == myId && audio.micLevel() > 8);
+                boolean talking = DeskMeeting.this.speaking.contains(p.id) || audio.mixer.isSpeaking(p.id)
+                        || (p.id == myId && audio.micLevel() > 8);
                 boolean iControl = controlling.contains(p.id);
                 boolean controlsMe = control.controllerId() == p.id;
-                Color ring = iControl ? DeskApp.VIOLET : controlsMe ? DeskApp.RED : speaking ? DeskApp.TEAL : null;
+                Color ring = iControl ? DeskApp.VIOLET : controlsMe ? DeskApp.RED : talking ? DeskApp.TEAL : null;
                 if (ring != null) {
                     g.setColor(ring);
                     g.setStroke(new BasicStroke(3.5f));
                     g.draw(new RoundRectangle2D.Float(1.5f, 1.5f, w - 4, h - 4, 22, 22));
                 }
                 String label = p.name + (p.id == myId ? " (you)" : "")
-                        + (Room.KIND_WINDOWS.equals(p.kind) ? " · PC" : " · Phone");
+                        + (Room.KIND_WINDOWS.equals(p.kind) ? " · PC" : " · Phone")
+                        + (p.role().isEmpty() ? "" : " · " + p.role());
                 chip(g, label, 10, h - 34, new Color(20, 17, 46, 210), DeskApp.PAPER);
                 int x = w - 10;
                 if (p.sharing) x = chipRight(g, "LIVE", x, 10, DeskApp.TEAL, DeskApp.INK);
                 if (p.cameraOn) x = chipRight(g, "Camera", x, 10, DeskApp.VIOLET, DeskApp.PAPER);
+                if (p.hand) x = chipRight(g, "Hand raised", x, 10, DeskApp.TEAL, DeskApp.INK);
                 x = chipRight(g, p.micOn ? "Mic on" : "Muted", x, 10,
                         p.micOn ? new Color(20, 17, 46, 210) : new Color(90, 30, 30, 210), DeskApp.PAPER);
                 if (iControl) chipRight(g, "You control", x, 10, DeskApp.VIOLET, DeskApp.PAPER);

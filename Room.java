@@ -82,6 +82,7 @@ final class Room {
 
     /** Reaction pictures, by number. */
     static final String[] REACTIONS = {"\uD83D\uDC4D", "\u2764\uFE0F", "\uD83D\uDE02", "\uD83D\uDE2E", "\uD83D\uDC4F", "\uD83C\uDF89"};
+    static final String[] REACTION_NAMES = {"thumbs up", "heart", "laughing", "surprised", "clapping", "celebrating"};
     static final int MAX_CHAT = 500;
     static final int MAX_POLL_OPTIONS = 6;
 
