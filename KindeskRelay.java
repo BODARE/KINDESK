@@ -216,6 +216,8 @@ public final class KindeskRelay {
                     fileResponse(s, "image/png", loadBytes(path.substring(1)));
                 } else if (path.equals("/web") || path.startsWith("/web?") || path.startsWith("/web#")) {
                     webResponse(s, first.startsWith("HEAD ") ? "" : webPage);
+                } else if (path.equals("/get") || path.startsWith("/get?") || path.equals("/download")) {
+                    htmlResponse(s, first.startsWith("HEAD ") ? "" : GET_PAGE);
                 } else if (path.startsWith("/join")) {
                     htmlResponse(s, first.startsWith("HEAD ") ? "" : JOIN_PAGE);
                 } else {
@@ -387,6 +389,33 @@ public final class KindeskRelay {
      * The page an invite link opens. The meeting code is after "#" in the link, which the browser
      * never sends to this server; only the page's own script in the person's browser reads it.
      */
+    /**
+     * The download page that posters, flyers and QR codes point to. Printed material keeps this one
+     * address; when Kindesk is on the Play Store, only this page changes.
+     */
+    static final String GET_PAGE = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            + "<title>Get Kindesk</title><link rel=\"icon\" href=\"/icon-192.png\"><style>"
+            + "body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans Devanagari',sans-serif;background:#14112E;"
+            + "color:#F7F6FB;display:flex;min-height:100vh;align-items:center;justify-content:center}"
+            + ".card{background:#F7F6FB;color:#14112E;border-radius:24px;padding:32px 28px;max-width:420px;width:88%;text-align:center}"
+            + "img{width:84px;height:84px;border-radius:20px}h1{font-size:28px;margin:14px 0 4px}"
+            + ".tag{color:#6B2BE0;font-weight:700;margin:4px 0 2px}.sub{color:#4B4766;margin:2px 0 18px;line-height:1.5}"
+            + "a.btn{display:block;border-radius:14px;padding:15px;font-size:17px;font-weight:700;margin:10px 0;text-decoration:none}"
+            + ".primary{background:#6B2BE0;color:#F7F6FB}.soft{background:#ECEAF6;color:#6B2BE0}"
+            + ".small{font-size:13px;color:#4B4766;margin-top:16px;line-height:1.5}</style></head><body><div class=\"card\">"
+            + "<img src=\"/icon-192.png\" alt=\"Kindesk\"><h1>Kindesk</h1>"
+            + "<p class=\"tag\">Be there, from anywhere.</p>"
+            + "<p class=\"sub\">\u0926\u0942\u0930 \u0905\u0938\u0942\u0928\u0939\u0940, \u0938\u094b\u092c\u0924 \u00b7 "
+            + "\u0926\u0942\u0930 \u0930\u0939\u0915\u0930 \u092d\u0940, \u0938\u093e\u0925 \u092e\u0947\u0902</p>"
+            + "<a class=\"btn primary\" href=\"https://github.com/BODARE/KINDESK/releases/latest/download/Kindesk.apk\">"
+            + "Download for Android</a>"
+            + "<a class=\"btn soft\" href=\"https://github.com/BODARE/KINDESK/releases/latest/download/Kindesk-Setup.exe\">"
+            + "Download for Windows</a>"
+            + "<a class=\"btn soft\" href=\"/web\">Join a meeting in this browser</a>"
+            + "<p class=\"small\">Free. Help family on their phone, only after they tap Allow. "
+            + "On Android, if asked, allow installing from your browser.</p></div></body></html>";
+
     static final String JOIN_PAGE = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             + "<title>Join a Kindesk meeting</title><style>"
