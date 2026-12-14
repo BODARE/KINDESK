@@ -6,14 +6,17 @@ on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encry
 ## What it can do
 | Feature | Android app | Windows app |
 |---|---|---|
-| Host or join a **meeting** (up to 50 devices) | Yes | Yes |
-| Join from **any network** with just the code (via the internet server) | Yes | Yes |
-| **See everyone's screens and cameras** in a grid | Yes | Yes |
-| **Share my screen** | Yes | Yes |
-| **Share my camera** | Yes (front camera) | Not yet (planned) |
-| **Voice** (mic on/off) | Yes | Yes |
-| **Control a Windows computer** after its owner clicks Allow | Tap to click | Full mouse + keyboard |
-| **Be controlled** by someone you allow | No (phones are never controlled) | Yes, with a red Stop bar |
+| Create or join a meeting with a link or code (mobile data or any Wi-Fi) | Yes | Yes |
+| See everyone's screens and cameras; gallery and speaker views; active speaker highlight | Yes | Yes (+ side-by-side, full screen) |
+| Share screen / camera / voice | Yes / Yes / Yes | Yes / not yet / Yes |
+| Chat (everyone or private) | Yes | Yes |
+| Raise hand, reactions | Yes | Yes |
+| Participants list | Yes | Yes |
+| Host and co-host controls: mute, mute all, remove, make co-host, stop sharing, lower hands | Yes | Yes |
+| Meeting security: lock meeting, waiting room (admit / deny), chat and share limits | Yes | Yes |
+| Polls (host starts, everyone votes, live results) | Yes | Yes |
+| Shared whiteboard | Yes | Yes |
+| Control a Windows computer after its owner clicks Allow | Tap to click | Full mouse + keyboard |
 
 ## Step 1 (once): start the free Kindesk server on Render
 1. Go to **render.com** → sign up with your **GitHub** account (free plan).

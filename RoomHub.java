@@ -206,7 +206,18 @@ final class RoomHub implements RelayLink.HostListener {
         volatile boolean hand;
         volatile boolean waiting;
         volatile long lastLoud;
-        volatile long lastChat;
+        private double chatTokens = 5;
+        private long chatRefill = System.currentTimeMillis();
+
+        /** Up to 5 messages at once, then about 2 per second. */
+        synchronized boolean allowChat() {
+            long now = System.currentTimeMillis();
+            chatTokens = Math.min(5, chatTokens + (now - chatRefill) / 500.0);
+            chatRefill = now;
+            if (chatTokens < 1) return false;
+            chatTokens -= 1;
+            return true;
+        }
         volatile long lastReaction;
 
         /** Latest picture from each other member (screen and camera); older ones are skipped. */
@@ -487,9 +498,7 @@ final class RoomHub implements RelayLink.HostListener {
             }
             case Room.CHAT: {
                 if (body.length < 5 || body.length > 4 + 4 * Room.MAX_CHAT) break;
-                long now = System.currentTimeMillis();
-                if (now - from.lastChat < 250) break; // slow down floods
-                from.lastChat = now;
+                if (!from.allowChat()) break; // flood protection: short bursts are fine, floods are not
                 if ((roomFlags & Room.F_CHAT_LOCKED) != 0 && !isMod(from)) break;
                 int target = Room.readInt(body);
                 String text = new String(body, 4, body.length - 4, StandardCharsets.UTF_8).trim();
