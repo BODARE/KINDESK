@@ -137,6 +137,14 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     static final String EXTRA_AFTER_CONTROL = "after_control";
     static final String EXTRA_AFTER_CONTROL_ID = "after_control_id";
     private boolean pendingGetHelp;
+    /** "Share my screen" from the home screen: show this phone to someone else (works on any network). */
+    static final String EXTRA_SHARE_SCREEN = "share_screen";
+    /** "View another phone" from the home screen: type the other phone's code and watch it. */
+    static final String EXTRA_VIEW_PHONE = "view_phone";
+    private boolean pendingShareScreen;
+    private boolean pendingViewPhone;
+    /** After joining to watch a phone: open its screen big as soon as it appears. */
+    private boolean autoFocusShared;
 
     /** Code and server from a tapped invite link, waiting to be joined. */
     private String pendingCode;
@@ -172,6 +180,14 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         intent.removeExtra(EXTRA_START_CODE);
         intent.removeExtra(EXTRA_JOIN_CODE);
         if (start != null) pendingStart = Room.findCode(start);
+        if (intent.getBooleanExtra(EXTRA_SHARE_SCREEN, false)) {
+            pendingShareScreen = true;
+            intent.removeExtra(EXTRA_SHARE_SCREEN);
+        }
+        if (intent.getBooleanExtra(EXTRA_VIEW_PHONE, false)) {
+            pendingViewPhone = true;
+            intent.removeExtra(EXTRA_VIEW_PHONE);
+        }
         if (intent.getBooleanExtra(EXTRA_GET_HELP, false)) {
             pendingGetHelp = true;
             intent.removeExtra(EXTRA_GET_HELP);
@@ -307,15 +323,20 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         scroll.addView(col);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // "Get help" from the home screen.
+        // "Get help" or "Share my screen" from the home screen (no name typed yet: the phone's model is used).
         if (pendingGetHelp) {
             pendingGetHelp = false;
-            if (savedName().isEmpty()) {
-                Toast.makeText(this, Lang.t("Type your name first, then tap Get help again."), Toast.LENGTH_LONG).show();
-            } else {
-                startGetHelp(savedName());
-                return;
-            }
+            startGetHelp(nameOrPhone());
+            return;
+        }
+        if (pendingShareScreen) {
+            pendingShareScreen = false;
+            startShareScreen(nameOrPhone());
+            return;
+        }
+        if (pendingViewPhone) {
+            pendingViewPhone = false;
+            askCodeToView();
         }
         // Opened from a scheduled meeting: host it straight away if we already know the name.
         if (pendingStart != null) {
@@ -333,6 +354,64 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             String c = pendingCode;
             pendingCode = null;
             joinFrom(savedName(), c);
+        }
+    }
+
+    private String nameOrPhone() {
+        String n = savedName();
+        if (!n.trim().isEmpty()) return n;
+        String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+        return model.isEmpty() ? "Phone" : model;
+    }
+
+    /** Shows this phone's screen to someone on any network: they type the code shown here. */
+    private void startShareScreen(String name) {
+        if (MeetingSession.current != null) {
+            showMeeting();
+            return;
+        }
+        try {
+            MeetingSession s = MeetingSession.host(this, name, savedServer(), null);
+            s.ui = this;
+            showMeeting();
+            toggleShare(); // Android asks once: "Start now"
+            new AlertDialog.Builder(this)
+                    .setTitle(Lang.t("Share this code"))
+                    .setMessage(s.code + "\n\n" + Lang.t("On the other phone: open Kindesk, tap View another phone and type "
+                            + "this code. Works on mobile data or any Wi-Fi."))
+                    .setPositiveButton(Lang.t("OK"), null)
+                    .setNeutralButton(Lang.t("Send link"), (d, w) -> shareInvite(s))
+                    .show();
+        } catch (IOException e) {
+            Toast.makeText(this, "Could not start on this phone.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Asks for the other phone's code, joins over the internet and opens its screen big. */
+    private void askCodeToView() {
+        EditText code = Ui.input(this, Lang.t("Paste the link or type the code"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("View another phone"))
+                .setMessage(Lang.t("Type the code shown on the other phone."))
+                .setView(code)
+                .setPositiveButton(Lang.t("Join meeting"), (d, w) -> {
+                    autoFocusShared = true;
+                    joinFrom(nameOrPhone(), code.getText().toString());
+                })
+                .setNegativeButton(Lang.t("Not now"), null)
+                .show();
+    }
+
+    /** When watching a phone: open the first shared screen big as soon as it arrives. */
+    private void maybeAutoFocus(MeetingSession s) {
+        if (!autoFocusShared || focusId >= 0 || panel != null) return;
+        for (Room.Person p : s.people) {
+            if (p.id != s.myId && p.sharing) {
+                autoFocusShared = false;
+                showFocus(p.id);
+                return;
+            }
         }
     }
 
@@ -1121,6 +1200,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 if (focusId >= 0) showFocus(focusId);
                 else showMeeting();
             }
+            maybeAutoFocus(s);
             refreshButtons(s);
             updateCount(s);
             updateFocusBar(s);

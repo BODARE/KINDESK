@@ -111,6 +111,13 @@ final class Lang {
         put("Apps", "ऐप्स", "अ‍ॅप्स");
         put("Type…", "टाइप…", "टाइप…");
 
+        // Share and view (any network)
+        put("Share this code", "यह कोड बताएँ", "हा कोड सांगा");
+        put("On the other phone: open Kindesk, tap View another phone and type this code. Works on mobile data or any Wi-Fi.",
+                "दूसरे फ़ोन पर: Kindesk खोलें, \"दूसरा फ़ोन देखें\" दबाएँ और यह कोड लिखें। मोबाइल डेटा या किसी भी Wi-Fi पर चलता है।",
+                "दुसऱ्या फोनवर: Kindesk उघडा, \"दुसरा फोन पहा\" दाबा आणि हा कोड टाइप करा. मोबाइल डेटा किंवा कोणत्याही Wi-Fi वर चालते.");
+        put("Type the code shown on the other phone.", "दूसरे फ़ोन पर दिखा कोड लिखें।", "दुसऱ्या फोनवर दिसणारा कोड टाइप करा.");
+
         // Get help
         put("Type your name first, then tap Get help again.",
                 "पहले अपना नाम लिखें, फिर दोबारा \"मदद लें\" दबाएँ।",

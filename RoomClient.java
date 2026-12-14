@@ -133,7 +133,7 @@ final class RoomClient {
             sealer = new SecureChannel.Sealer(code);
             SecureChannel ch;
             if (server != null) {
-                RelayLink link = RelayLink.join(server, code); // may wait while a sleeping server wakes up
+                RelayLink link = joinWithRetry(server, code); // may wait while a sleeping server wakes up
                 relayLink = link;
                 reached = true;
                 ch = new SecureChannel(link.in(), link.out(), sealer);
@@ -280,6 +280,29 @@ final class RoomClient {
             if (link != null) link.close();
         }
         listener.onClosed(reason);
+    }
+
+    /**
+     * Joins through the internet server. If the host's phone is still connecting (common right after it
+     * starts, or while a free server wakes up), tries again for up to 45 seconds instead of failing.
+     */
+    private RelayLink joinWithRetry(String server, String code) throws IOException {
+        long until = System.currentTimeMillis() + 45_000;
+        while (true) {
+            try {
+                return RelayLink.join(server, code);
+            } catch (IOException e) {
+                String m = e.getMessage();
+                boolean notYet = m != null && m.startsWith("No meeting is running");
+                if (!notYet || closedByMe || System.currentTimeMillis() > until) throw e;
+                try {
+                    Thread.sleep(3000);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
     }
 
     private void startWriter() {
