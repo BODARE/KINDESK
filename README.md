@@ -33,7 +33,7 @@ on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encry
 ## Step 1 (once): start the free Kindesk server on Render
 1. Go to **render.com** → sign up with your **GitHub** account (free plan).
 2. **New → Blueprint** → choose this repository → **Apply** (builds in about 3–5 minutes).
-3. The service is named **trustlink-relay**, so its address should be `https://trustlink-relay.onrender.com`,
+3. The service is named **kindesk-relay**, so its address should be `https://kindesk-relay.onrender.com`,
    which is already built into the apps: nobody has to type it. Open it in a browser: it should say
    "Kindesk relay is running". (If Render gives a different address, put it in `Room.DEFAULT_SERVER`.)
 
@@ -44,12 +44,12 @@ this and quietly re-create the account and upload their copy again (every signed
 For a permanent store, use a paid Render plan with a disk and set `KINDESK_DATA` to the disk folder.
 
 ## Step 2: get the apps
-**Download from GitHub:** https://github.com/BODARE/kinet/releases/latest (newest build; the invite-link page
+**Download from GitHub:** https://github.com/BODARE/KINDESK/releases/latest (newest build; the invite-link page
 also sends people without the app here).
 - **Kindesk.apk** for Android phones.
 - **Kindesk-Setup.exe** for Windows (installs with a Start menu shortcut), or **Kindesk-Windows.zip** → unzip → **Kindesk.exe**.
 - **Kindesk-PlayStore.aab** is the file for Google Play.
-- **iPhone / iPad:** open `https://trustlink-relay.onrender.com/web` in Safari → Share → Add to Home Screen.
+- **iPhone / iPad:** open `https://kindesk-relay.onrender.com/web` in Safari → Share → Add to Home Screen.
 
 ## How to use
 Works on **mobile data or any Wi-Fi**: no IP address and no Wi-Fi setup needed.

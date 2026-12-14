@@ -122,10 +122,10 @@ final class Room {
      * The Kindesk internet server everyone uses by default, so nobody has to type an address.
      * (Can still be changed in the app's Settings.)
      */
-    static final String DEFAULT_SERVER = "https://trustlink-relay.onrender.com";
+    static final String DEFAULT_SERVER = "https://kindesk-relay.onrender.com";
 
     /** Where people download the Kindesk apps (newest build on GitHub Releases). */
-    static final String DOWNLOAD_URL = "https://github.com/BODARE/kinet/releases/latest";
+    static final String DOWNLOAD_URL = "https://github.com/BODARE/KINDESK/releases/latest";
 
     static final String KIND_ANDROID = "android";
     static final String KIND_WINDOWS = "windows";

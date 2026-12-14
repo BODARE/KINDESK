@@ -9,8 +9,8 @@ Everything Kindesk needs for the stores, ready to copy. Steps marked **(you)** n
 | App targets Android 16 (API 36), the level Google Play requires for new apps | Done (build workflow) |
 | Play Store file: `Kindesk-PlayStore.aab` in every GitHub Release | Done |
 | Fixed signing key so updates install over old versions | **(you)** add the 4 secrets from `KINDESK-SIGNING-KEY-README.txt` to GitHub, then run the build again |
-| Privacy policy web page | Done: `https://trustlink-relay.onrender.com/privacy` (after the server is deployed) |
-| Account deletion web page (required for apps with accounts) | Done: `https://trustlink-relay.onrender.com/delete-account` |
+| Privacy policy web page | Done: `https://kindesk-relay.onrender.com/privacy` (after the server is deployed) |
+| Account deletion web page (required for apps with accounts) | Done: `https://kindesk-relay.onrender.com/delete-account` |
 | Store graphics | Done: `store/app-icon-512.png`, `store/feature-graphic-1024x500.png` |
 | Phone screenshots (2–8) | **(you)** take them on a real phone: home, meeting, Get help, Allow screen |
 | Google Play developer account | **(you)** one-time US$25 at play.google.com/console |
@@ -40,7 +40,7 @@ Kindesk is a free, private meeting and remote-help app made in India.
 
 Never allow anyone who calls saying they are from a bank, police, a courier or a phone company. Report cyber fraud: 1930.
 
-**Category:** Communication · **Contact email:** (your email) · **Privacy policy URL:** `https://trustlink-relay.onrender.com/privacy`
+**Category:** Communication · **Contact email:** (your email) · **Privacy policy URL:** `https://kindesk-relay.onrender.com/privacy`
 
 ## 3. App content answers (Play Console → App content)
 
@@ -50,7 +50,7 @@ Never allow anyone who calls saying they are from a bank, police, a courier or a
 | Target audience | 18 and over (do not select children's age groups) |
 | Content rating | Communication app; users can talk and share; no violence or gambling |
 | Government / financial / health app | No |
-| Account deletion URL | `https://trustlink-relay.onrender.com/delete-account` (also in the app: Account → Delete my account) |
+| Account deletion URL | `https://kindesk-relay.onrender.com/delete-account` (also in the app: Account → Delete my account) |
 
 **Data safety form:**
 
@@ -106,7 +106,7 @@ Allow dialog with warning → helper taps on the phone → red bar → Stop → 
 
 ## 7. iPhone and iPad
 
-- **Now:** iPhone users join in Safari at `https://trustlink-relay.onrender.com/web` and can tap
+- **Now:** iPhone users join in Safari at `https://kindesk-relay.onrender.com/web` and can tap
   **Share → Add to Home Screen** to get a Kindesk icon. Camera, microphone, chat and polls work; iPhones cannot share
   their screen from a browser.
 - **A real App Store app** needs a separate iOS app (Swift), a Mac with Xcode and an Apple Developer account
