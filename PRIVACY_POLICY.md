@@ -1,6 +1,6 @@
 # Kindesk – Privacy Policy
 
-Version 0.7 (test version: browser join, webinars, meeting notes) · Last updated: 14 December 2026
+Version 0.8 (test version: remote help on phones) · Last updated: 14 December 2026
 
 Kindesk lets one phone show its screen live to another phone, so that a person you trust can help you.
 We built it so that your data stays yours.
@@ -88,10 +88,20 @@ The app does not ask for these permissions. The microphone and camera are used o
 | Camera (meetings only) | To send your camera picture while your Camera button is on |
 | Run at startup | So reminders for scheduled meetings still work after the phone restarts |
 
-## 7. Remote control of computers
-Phones can never be controlled by others. A Windows computer can be controlled only after its owner
-clicks **Allow**, only by the one person they allowed, and a red **Stop control** bar stays on its screen the
-whole time. Control ends automatically if either side leaves.
+## 7. Remote control (remote help)
+A phone or a Windows computer can be controlled only after its owner taps **Allow**, only by the one person
+they allowed, and a red bar with **Stop** stays on its screen the whole time. Control ends automatically if
+either side leaves or screen sharing stops.
+
+On Android phones:
+- Control needs the **Kindesk remote help** switch under Settings → Accessibility, which only the owner can turn
+  on. Kindesk uses it only to carry out the allowed helper's taps, swipes and typing, to show the red bar, and to
+  notice banking, payment and password screens. It does not read or keep messages or screen content.
+- The **Allow** button waits 3 seconds and shows a scam warning, so nobody is rushed.
+- On **banking, UPI and payment apps, and any screen with a password or PIN box**, the shared picture is covered
+  and the helper's taps and typing are ignored. Kindesk never types into password boxes.
+- After **Stop**, the owner is asked whether the helper was genuine. **Report and remove** takes them out of the
+  session and notes it in History. To report fraud in India, call **1930** or visit **cybercrime.gov.in**.
 
 ## 8. You stay in control
 Android shows a notification for the whole session. Tap **Stop sharing** in the notification or in the app

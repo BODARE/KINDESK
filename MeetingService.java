@@ -252,6 +252,18 @@ public class MeetingService extends Service {
             Bitmap exact = paddedWidth == width ? padded : Bitmap.createBitmap(padded, 0, 0, width, height);
             if (exact != padded) padded.recycle();
 
+            if (RemoteControlService.privateScreen) {
+                // Banking, UPI or a password box is on screen: send a covered picture instead.
+                android.graphics.Canvas c = new android.graphics.Canvas(exact);
+                c.drawColor(0xFF14112E);
+                android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                paint.setColor(0xFFF7F6FB);
+                paint.setTextSize(width / 18f);
+                paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+                c.drawText("Private screen hidden", width / 2f, height / 2f, paint);
+                paint.setTextSize(width / 30f);
+                c.drawText("Banking, UPI or a password is open", width / 2f, height / 2f + width / 12f, paint);
+            }
             ByteArrayOutputStream jpeg = new ByteArrayOutputStream(96 * 1024);
             exact.compress(Bitmap.CompressFormat.JPEG, people <= 10 ? 55 : 42, jpeg);
             s.sendFrame(jpeg.toByteArray(), exact); // exact is kept as my own preview tile

@@ -476,7 +476,8 @@ final class RoomHub implements RelayLink.HostListener {
                 if (body.length < 4) break;
                 int targetId = Room.readInt(body);
                 Member target = members.get(targetId);
-                if (target != null && target != from && Room.KIND_WINDOWS.equals(target.kind)) {
+                if (target != null && target != from
+                        && (Room.KIND_WINDOWS.equals(target.kind) || Room.KIND_ANDROID.equals(target.kind))) {
                     target.send(sealer.seal(Room.CONTROL_REQUEST, Room.intBytes(from.id)));
                 } else {
                     from.send(sealer.seal(Room.CONTROL_REPLY, Room.intAndFlag(targetId, false)));

@@ -36,12 +36,17 @@ public class MainActivity extends Activity {
         TextView tagline = Ui.centered(this, "Secure collaboration across every device", 17, Ui.MUTED, false);
         col.addView(tagline, Ui.wide(this, 4));
 
-        TextView badge = Ui.centered(this, "Version 0.7 · Browser join & webinars", 13, Ui.VIOLET, true);
+        TextView badge = Ui.centered(this, "Version 0.8 · Remote help", 13, Ui.VIOLET, true);
         col.addView(badge, Ui.wide(this, 8));
 
         Button meeting = Ui.button(this, "Meetings: create or join", true);
         meeting.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)));
         col.addView(meeting, Ui.wide(this, 40));
+
+        Button help = Ui.button(this, "Get help (family controls this phone)", false);
+        help.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)
+                .putExtra(MeetingActivity.EXTRA_GET_HELP, true)));
+        col.addView(help, Ui.wide(this, 12));
 
         Button plan = Ui.button(this, "Schedule, history & account", false);
         plan.setOnClickListener(v -> startActivity(new Intent(this, PlannerActivity.class)));

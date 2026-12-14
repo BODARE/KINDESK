@@ -40,6 +40,14 @@ final class MeetingSession implements RoomClient.Listener {
         /** Captions changed (show or hide the caption line). */
         default void captionsChanged() {
         }
+
+        /** Someone asks to control this phone: show the Allow / Don't allow question. */
+        default void askAllowControl(int fromId, String name) {
+        }
+
+        /** Control was asked for, but the Kindesk Accessibility switch is off: explain how to turn it on. */
+        default void needControlSetup(String name) {
+        }
     }
 
     /** One chat line as shown on the phone. */
@@ -277,7 +285,10 @@ final class MeetingSession implements RoomClient.Listener {
 
     void setSharing(boolean on) {
         sharing = on;
-        if (!on) screens.remove(myId);
+        if (!on) {
+            screens.remove(myId);
+            if (controlledBy >= 0) clearControlledBy("Control ended because screen sharing stopped.");
+        }
         client.sendState(on, micOn, cameraOn);
         Ui u = ui;
         if (u != null) u.refresh();
@@ -329,6 +340,7 @@ final class MeetingSession implements RoomClient.Listener {
     }
 
     private void shutDown() {
+        if (controlledBy >= 0) clearControlledBy(null);
         MeetingLog l = log;
         log = null;
         if (l != null) l.end();
@@ -765,8 +777,148 @@ final class MeetingSession implements RoomClient.Listener {
 
     @Override
     public void onControlRequest(int fromId) {
-        // Phones cannot be remote-controlled in this version.
+        String name = nameOf(fromId);
+        if (!sharing) {
+            client.replyControl(fromId, false);
+            extras(name + " asked to control this phone. Share your screen first, then they can ask again.");
+            return;
+        }
+        if (!RemoteControlService.isOn(app) || RemoteControlService.instance == null) {
+            client.replyControl(fromId, false);
+            Ui u = ui;
+            if (u != null) u.needControlSetup(name);
+            else notifyOwner(name + " wants to help by controlling this phone. Open Kindesk to switch on remote help.");
+            return;
+        }
+        pendingControlFrom = fromId;
+        Ui u = ui;
+        if (u != null) u.askAllowControl(fromId, name);
+        else notifyOwner(name + " asks to control this phone. Open Kindesk to allow or refuse.");
+    }
+
+    // ------------------------------------------------------------------ being helped (someone controls this phone)
+
+    /** Who is allowed to control this phone right now (-1 = nobody). */
+    volatile int controlledBy = -1;
+    volatile String controlledByName;
+    /** A request waiting for the owner's answer (-1 = none). */
+    volatile int pendingControlFrom = -1;
+
+    /** The owner tapped Allow. */
+    void allowControl(int fromId) {
+        if (pendingControlFrom != fromId || person(fromId) == null) return;
+        pendingControlFrom = -1;
+        RemoteControlService svc = RemoteControlService.instance;
+        if (svc == null || !sharing) {
+            client.replyControl(fromId, false);
+            return;
+        }
+        int before = controlledBy;
+        if (before >= 0 && before != fromId) client.endControl(before); // one helper at a time
+        controlledBy = fromId;
+        controlledByName = nameOf(fromId);
+        client.replyControl(fromId, true);
+        svc.showBar(controlledByName);
+        MeetingLog l = log;
+        if (l != null) l.event("Allowed " + controlledByName + " to control this phone");
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    void refuseControl(int fromId) {
+        if (pendingControlFrom == fromId) pendingControlFrom = -1;
         client.replyControl(fromId, false);
+        MeetingLog l = log;
+        if (l != null) l.event("Refused control to " + nameOf(fromId));
+    }
+
+    /** The owner tapped Stop on the red bar (or in the app). */
+    void ownerStoppedControl() {
+        int id = controlledBy;
+        if (id < 0) return;
+        String name = controlledByName;
+        client.endControl(id);
+        clearControlledBy(null);
+        // Ask whether this person was genuine; the answer stays on this phone.
+        android.content.Intent i = new android.content.Intent(app, MeetingActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(MeetingActivity.EXTRA_AFTER_CONTROL, name)
+                .putExtra(MeetingActivity.EXTRA_AFTER_CONTROL_ID, id);
+        try {
+            app.startActivity(i);
+        } catch (RuntimeException ignored) {
+            // The app will show the question when opened.
+        }
+    }
+
+    /** "This person was not genuine": remove them (if I host), note it in History, show where to report. */
+    void reportHelper(int id, String name) {
+        MeetingLog l = log;
+        if (l != null) l.event("Reported " + name + " as suspicious and ended their access");
+        if (isHost) client.hostCommand(Room.HC_REMOVE, id, false);
+    }
+
+    private void clearControlledBy(String note) {
+        int id = controlledBy;
+        String name = controlledByName;
+        controlledBy = -1;
+        controlledByName = null;
+        RemoteControlService svc = RemoteControlService.instance;
+        if (svc != null) svc.hideBar();
+        if (id >= 0) {
+            MeetingLog l = log;
+            if (l != null) l.event("Control by " + name + " ended");
+        }
+        if (note != null) extras(note);
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    private void notifyOwner(String text) {
+        try {
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm.getNotificationChannel("kindesk-help") == null) {
+                nm.createNotificationChannel(new android.app.NotificationChannel("kindesk-help", "Remote help requests",
+                        android.app.NotificationManager.IMPORTANCE_HIGH));
+            }
+            android.app.PendingIntent open = android.app.PendingIntent.getActivity(app, 7,
+                    new android.content.Intent(app, MeetingActivity.class)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+            nm.notify(77, new android.app.Notification.Builder(app, "kindesk-help")
+                    .setSmallIcon(R.drawable.ic_kindesk_small)
+                    .setContentTitle("Kindesk remote help")
+                    .setContentText(text)
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build());
+        } catch (RuntimeException ignored) {
+            // Notifications are off.
+        }
+    }
+
+    // ------------------------------------------------------------------ helping (I control another phone or a PC)
+
+    /** Touches on a controlled screen: down, move and up become taps, swipes and long presses there. */
+    void pointer(int targetId, byte action, float x, float y) {
+        if (controlling.contains(targetId)) client.sendInput(targetId, new Room.Input(action, x, y, 1));
+    }
+
+    /** Back, Home, Recent apps or Notifications on a controlled phone. */
+    void phoneButton(int targetId, int code) {
+        if (controlling.contains(targetId)) client.sendInput(targetId, new Room.Input(Room.IN_GLOBAL, 0, 0, code));
+    }
+
+    /** Types text into the box that has focus on a controlled phone (or a PC). */
+    void typeText(int targetId, String text, boolean enter) {
+        if (!controlling.contains(targetId) || text == null) return;
+        text.codePoints().limit(500).forEach(cp -> client.sendInput(targetId, new Room.Input(Room.IN_CHAR, 0, 0, cp)));
+        if (enter) client.sendInput(targetId, new Room.Input(Room.IN_CHAR, 0, 0, 10));
+    }
+
+    void deleteChar(int targetId) {
+        if (controlling.contains(targetId)) client.sendInput(targetId, new Room.Input(Room.IN_CHAR, 0, 0, 8));
     }
 
     @Override
@@ -776,7 +928,8 @@ final class MeetingSession implements RoomClient.Listener {
         if (allowed) controlling.add(targetId);
         Ui u = ui;
         if (u != null) {
-            u.toast(allowed ? "You can now control " + who + ". Tap on its screen to click."
+            u.toast(allowed ? "You can now control " + who + (p != null && p.isPhone()
+                    ? ". Tap, swipe and type on its screen." : ". Tap on its screen to click.")
                     : who + " did not allow control.");
             u.refresh();
         }
@@ -784,11 +937,16 @@ final class MeetingSession implements RoomClient.Listener {
 
     @Override
     public void onInput(int fromId, Room.Input input) {
-        // Not supported on phones.
+        // Only the one person the owner allowed; the hub also checks this.
+        if (fromId != controlledBy) return;
+        RemoteControlService svc = RemoteControlService.instance;
+        if (svc != null) svc.input(input);
     }
 
     @Override
     public void onControlEnded(int otherId) {
+        if (otherId == controlledBy) clearControlledBy(controlledByName + " stopped controlling this phone.");
+        if (pendingControlFrom == otherId) pendingControlFrom = -1;
         if (controlling.remove(otherId)) {
             Ui u = ui;
             if (u != null) {

@@ -77,6 +77,14 @@ final class MeetingLog {
         return notesOn;
     }
 
+    /** Remote help: who was allowed to control this device and when it ended. */
+    synchronized void event(String text) {
+        if (ended) return;
+        visit.events += new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                .format(new java.util.Date()) + "  " + text + "\n";
+        visit.updated = System.currentTimeMillis();
+    }
+
     /** A final caption (what someone said) — kept only while notes are on. */
     synchronized void said(String who, String text) {
         if (notesOn && notes != null && !ended) notes.add(who, text, false);

@@ -1,4 +1,4 @@
-# Kindesk (version 0.7 – Browser join, big meetings, webinars)
+# Kindesk (version 0.8 – Remote help on phones)
 
 Private screen sharing, camera, meetings and remote help for **Android phones and Windows computers**,
 on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encrypted with a one-time room code.
@@ -19,7 +19,9 @@ on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encry
 | Record the meeting (saved as a video on this computer; everyone sees REC) | Sees REC notice | Yes (host / co-host) |
 | Live captions | Makes captions of your speech (Android 13+, on the phone) and shows everyone's | Shows everyone's |
 | Breakout rooms (open, auto-split, move people, visit, message all rooms, close) | Yes (host / co-host) | Yes (host / co-host) |
-| Control a Windows computer after its owner clicks Allow | Tap to click | Full mouse + keyboard |
+| Control a Windows computer after its owner clicks Allow | Tap, drag, type | Full mouse + keyboard |
+| **Remote help on phones:** control another phone (tap, swipe, type, Back/Home/Apps) after its owner taps Allow; red Stop bar; banking/UPI/password screens hidden | Yes (help and be helped) | Yes (help a phone with mouse and keyboard) |
+| One helper, many phones: see everyone's phone as tiles and take over one at a time | Yes | Yes |
 | Schedule meetings (fixed link to send in advance, repeat daily / weekdays / weekly, reminder 10 min before) | Yes (notification) | Yes (while the app is open) |
 | Meeting history and reports (attendance, time, chats; summary of the last 30 days; export) | Yes (share as CSV) | Yes (save CSV for Excel) |
 | Optional account: same schedule and history on phone and PC, end-to-end locked | Yes | Yes |
@@ -67,7 +69,13 @@ Works on **mobile data or any Wi-Fi**: no IP address and no Wi-Fi setup needed.
 8. **Meeting notes:** a host or co-host picks **Notes**; everyone sees NOTES. Notes and the summary are saved in
    History on that device. Speech is noted when speakers turn on captions.
 
-## Limits of version 0.7
+9. **Get help (family controls this phone):** on the phone that needs help, tap **Get help** on the home screen.
+   The first time, switch on **Kindesk remote help** in Accessibility settings (the app shows how). Read the code
+   to your helper. The helper joins, opens your screen and taps **Control**; you tap **Allow**. Tap **Stop** on the
+   red bar to end it.
+10. **Help many phones:** create a meeting, everyone joins and shares their screen; tap a phone's tile and **Control**.
+
+## Limits of version 0.8
 - An internet connection (mobile data or Wi-Fi) is needed on every device.
 - Windows cannot send its camera yet (it can see everyone else's).
 - Invite links open the app on Android; on Windows, paste the link into Join.
@@ -76,6 +84,8 @@ Works on **mobile data or any Wi-Fi**: no IP address and no Wi-Fi setup needed.
   big classes: use a paid server (Render Starter or a VPS) for real big meetings.
 - The Windows app itself still has no camera: join from the browser on that PC to show the webcam.
 - Recording and notes stay on the host's own device (no cloud recording, no cloud AI): this keeps meetings private.
+- Remote help on a phone needs its Accessibility switch turned on once; Play Store listing will need Google's
+  Accessibility declaration (the GitHub APK works now).
 - Windows reminders only appear while Kindesk is open. A forgotten account password cannot be reset (by design).
 
 ## Privacy

@@ -131,6 +131,12 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     static final String EXTRA_START_CODE = "start_code";
     /** Opens and joins a meeting with this code. */
     static final String EXTRA_JOIN_CODE = "join_code";
+    /** "Get help": share this phone with a helper who can control it after Allow. */
+    static final String EXTRA_GET_HELP = "get_help";
+    /** Shown after the owner stopped someone's control: was that person genuine? */
+    static final String EXTRA_AFTER_CONTROL = "after_control";
+    static final String EXTRA_AFTER_CONTROL_ID = "after_control_id";
+    private boolean pendingGetHelp;
 
     /** Code and server from a tapped invite link, waiting to be joined. */
     private String pendingCode;
@@ -164,6 +170,16 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         intent.removeExtra(EXTRA_START_CODE);
         intent.removeExtra(EXTRA_JOIN_CODE);
         if (start != null) pendingStart = Room.findCode(start);
+        if (intent.getBooleanExtra(EXTRA_GET_HELP, false)) {
+            pendingGetHelp = true;
+            intent.removeExtra(EXTRA_GET_HELP);
+        }
+        String after = intent.getStringExtra(EXTRA_AFTER_CONTROL);
+        if (after != null) {
+            int id = intent.getIntExtra(EXTRA_AFTER_CONTROL_ID, -1);
+            intent.removeExtra(EXTRA_AFTER_CONTROL);
+            root.post(() -> askAfterControl(id, after));
+        }
         if (join != null) pendingCode = Room.findCode(join);
         if (intent.getData() == null) return;
         String link = intent.getData().toString();
@@ -289,6 +305,16 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         scroll.addView(col);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // "Get help" from the home screen.
+        if (pendingGetHelp) {
+            pendingGetHelp = false;
+            if (savedName().isEmpty()) {
+                Toast.makeText(this, "Type your name first, then tap Get help again.", Toast.LENGTH_LONG).show();
+            } else {
+                startGetHelp(savedName());
+                return;
+            }
+        }
         // Opened from a scheduled meeting: host it straight away if we already know the name.
         if (pendingStart != null) {
             if (savedName().isEmpty()) {
@@ -306,6 +332,105 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             pendingCode = null;
             joinFrom(savedName(), c);
         }
+    }
+
+    // ------------------------------------------------------------------ remote help: being helped
+
+    /** Starts sharing this phone with a helper. The helper can control it only after Allow. */
+    private void startGetHelp(String name) {
+        if (MeetingSession.current != null) {
+            showMeeting();
+            return;
+        }
+        if (!RemoteControlService.isOn(this)) {
+            needControlSetup(null);
+            return;
+        }
+        try {
+            MeetingSession s = MeetingSession.host(this, name, savedServer(), null);
+            s.ui = this;
+            showMeeting();
+            toggleShare(); // Android asks once: "Start now"
+            new AlertDialog.Builder(this)
+                    .setTitle("Read this code to your helper")
+                    .setMessage(s.code + "\n\nThey open Kindesk, tap Join and type it. When they ask to control "
+                            + "your phone, you will see their name and can tap Allow.\n\nOnly give this code to "
+                            + "family or someone you know well. A bank, police or company will never ask for it.")
+                    .setPositiveButton("OK", null)
+                    .setNeutralButton("Send link", (d, w) -> shareInvite(s))
+                    .show();
+        } catch (IOException e) {
+            Toast.makeText(this, "Could not start on this phone.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    public void needControlSetup(String name) {
+        runOnUiThread(() -> new AlertDialog.Builder(this)
+                .setTitle("Switch on remote help (one time)")
+                .setMessage((name != null ? name + " wants to help by controlling this phone.\n\n" : "")
+                        + "Android needs one switch so a helper can tap and type for you:\n\n"
+                        + "1. Tap Open settings.\n2. Tap Installed apps (or Downloaded apps).\n"
+                        + "3. Tap Kindesk remote help and switch it on.\n4. Come back to Kindesk.\n\n"
+                        + "Your helper can still only control the phone after you tap Allow each time, and "
+                        + "banking, UPI and password screens stay hidden from them.")
+                .setPositiveButton("Open settings", (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (RuntimeException e) {
+                        Toast.makeText(this, "Open Settings → Accessibility → Kindesk remote help.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Not now", null)
+                .show());
+    }
+
+    @Override
+    public void askAllowControl(int fromId, String name) {
+        runOnUiThread(() -> {
+            MeetingSession s = MeetingSession.current;
+            if (s == null) return;
+            AlertDialog d = new AlertDialog.Builder(this)
+                    .setTitle(name + " wants to control this phone")
+                    .setMessage("If you allow, " + name + " can see your screen and tap, swipe and type on it. "
+                            + "A red bar with Stop stays on top while they help.\n\n"
+                            + "\u26A0 Never allow someone who called you saying they are from a bank, police, "
+                            + "a courier, a phone company or the government. That is a scam.\n\n"
+                            + "Banking, UPI and password screens stay hidden from them.")
+                    .setNegativeButton("Don't allow", (x, w) -> s.refuseControl(fromId))
+                    .setPositiveButton("Allow", (x, w) -> s.allowControl(fromId))
+                    .setCancelable(false)
+                    .show();
+            // A short wait before Allow works, so nobody is rushed into it.
+            Button allow = d.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (allow != null) {
+                allow.setEnabled(false);
+                allow.setText("Allow (3)");
+                for (int i = 1; i <= 3; i++) {
+                    final int left = 3 - i;
+                    allow.postDelayed(() -> {
+                        allow.setText(left == 0 ? "Allow" : "Allow (" + left + ")");
+                        if (left == 0) allow.setEnabled(true);
+                    }, i * 1000L);
+                }
+            }
+        });
+    }
+
+    /** After the owner stopped control: was that person genuine? */
+    private void askAfterControl(int id, String name) {
+        new AlertDialog.Builder(this)
+                .setTitle("Control stopped")
+                .setMessage("Was " + name + " someone you know?\n\nIf they said they were from a bank, police, a "
+                        + "courier or a company, it is likely a scam. Report it and call the cyber fraud helpline 1930 "
+                        + "or visit cybercrime.gov.in. If money was taken, call your bank at once.")
+                .setPositiveButton("Yes, all fine", null)
+                .setNegativeButton("Report and remove", (d, w) -> {
+                    MeetingSession s = MeetingSession.current;
+                    if (s != null) s.reportHelper(id, name);
+                    Toast.makeText(this, "Removed. Call 1930 to report cyber fraud.", Toast.LENGTH_LONG).show();
+                })
+                .show();
     }
 
     /** Hosts a scheduled meeting with its fixed code, so the link sent earlier works. */
@@ -688,13 +813,15 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
         FrameLayout big = tile(s, p, true);
         big.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_UP) onFocusTap(e.getX(), e.getY());
+            onFocusTouch(e);
             return true;
         });
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         blp.leftMargin = pad;
         blp.rightMargin = pad;
         root.addView(big, blp);
+        phoneKeys = phoneKeysBar(id);
+        root.addView(phoneKeys);
         root.addView(bottomBar(s));
         shownPeopleKey = peopleKey(s);
         updateFocusBar(s);
@@ -704,11 +831,12 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         if (focusId < 0 || focusControl == null) return;
         Room.Person p = s.person(focusId);
         if (p == null) return;
-        boolean computer = Room.KIND_WINDOWS.equals(p.kind) && p.id != s.myId;
+        boolean controllable = (Room.KIND_WINDOWS.equals(p.kind) || p.isPhone()) && p.id != s.myId;
         boolean inControl = s.controlling.contains(p.id);
-        focusControl.setVisibility(computer ? View.VISIBLE : View.GONE);
+        focusControl.setVisibility(controllable ? View.VISIBLE : View.GONE);
         focusControl.setText(inControl ? "Stop control" : "Control");
-        focusTitle.setText(p.name + (inControl ? "\nTap the screen to click" : ""));
+        focusTitle.setText(p.name + (inControl ? (p.isPhone() ? "\nTap, swipe and type" : "\nTap the screen to click") : ""));
+        if (phoneKeys != null) phoneKeys.setVisibility(inControl && p.isPhone() ? View.VISIBLE : View.GONE);
     }
 
     private void onControlPressed() {
@@ -727,6 +855,92 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         updateFocusBar(s);
     }
 
+    private LinearLayout phoneKeys;
+    private long lastMoveSent;
+
+    /** Back, Home, Recent apps and Type, for helping on a phone. */
+    private LinearLayout phoneKeysBar(int targetId) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        int p = Ui.dp(this, 6);
+        bar.setPadding(p, p, p, 0);
+        String[] labels = {"Back", "Home", "Apps", "Type…"};
+        for (int i = 0; i < labels.length; i++) {
+            Button b = Ui.button(this, labels[i], i == 3);
+            b.setTextSize(13);
+            final int which = i;
+            b.setOnClickListener(v -> {
+                MeetingSession s = MeetingSession.current;
+                if (s == null) return;
+                if (which == 0) s.phoneButton(targetId, Room.GLOBAL_BACK);
+                else if (which == 1) s.phoneButton(targetId, Room.GLOBAL_HOME);
+                else if (which == 2) s.phoneButton(targetId, Room.GLOBAL_RECENTS);
+                else askTypeText(targetId);
+            });
+            bar.addView(b, weighted(i == 0 ? 0 : 4));
+        }
+        bar.setVisibility(View.GONE);
+        return bar;
+    }
+
+    private void askTypeText(int targetId) {
+        EditText box = Ui.input(this, "Text to type on their phone", InputType.TYPE_CLASS_TEXT);
+        new AlertDialog.Builder(this)
+                .setTitle("Type on their phone")
+                .setMessage("First tap the box on their screen where the text should go.")
+                .setView(box)
+                .setPositiveButton("Type", (d, w) -> {
+                    MeetingSession s = MeetingSession.current;
+                    if (s != null) s.typeText(targetId, box.getText().toString(), false);
+                })
+                .setNeutralButton("Type + Enter", (d, w) -> {
+                    MeetingSession s = MeetingSession.current;
+                    if (s != null) s.typeText(targetId, box.getText().toString(), true);
+                })
+                .setNegativeButton("Delete 1", (d, w) -> {
+                    MeetingSession s = MeetingSession.current;
+                    if (s != null) s.deleteChar(targetId);
+                })
+                .show();
+    }
+
+    /** Finger on the big picture: on a phone it becomes taps, swipes and long presses; on a PC, mouse clicks and drags. */
+    private void onFocusTouch(MotionEvent e) {
+        MeetingSession s = MeetingSession.current;
+        if (s == null || focusId < 0 || !s.controlling.contains(focusId)) return;
+        float[] n = toScreen(e.getX(), e.getY());
+        if (n == null) return;
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            s.pointer(focusId, Room.IN_DOWN, n[0], n[1]);
+        } else if (a == MotionEvent.ACTION_MOVE) {
+            long now = System.currentTimeMillis();
+            if (now - lastMoveSent < 40) return;
+            lastMoveSent = now;
+            s.pointer(focusId, Room.IN_MOVE, n[0], n[1]);
+        } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            s.pointer(focusId, Room.IN_UP, n[0], n[1]);
+        }
+    }
+
+    /** Converts a point on the big picture to 0..1 across the other screen (clamped to its edges). */
+    private float[] toScreen(float x, float y) {
+        ImageView img = focusImage;
+        if (img == null) return null;
+        Drawable d = img.getDrawable();
+        if (d == null) return null;
+        float iw = d.getIntrinsicWidth();
+        float ih = d.getIntrinsicHeight();
+        float vw = img.getWidth() - img.getPaddingLeft() - img.getPaddingRight();
+        float vh = img.getHeight() - img.getPaddingTop() - img.getPaddingBottom();
+        if (iw <= 0 || ih <= 0 || vw <= 0 || vh <= 0) return null;
+        float k = Math.min(vw / iw, vh / ih);
+        float left = img.getPaddingLeft() + (vw - iw * k) / 2f;
+        float top = img.getPaddingTop() + (vh - ih * k) / 2f;
+        return new float[]{Room.clamp01((x - left) / (iw * k)), Room.clamp01((y - top) / (ih * k))};
+    }
+
+    @SuppressWarnings("unused")
     private void onFocusTap(float x, float y) {
         MeetingSession s = MeetingSession.current;
         ImageView img = focusImage;

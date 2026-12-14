@@ -20,7 +20,7 @@ jobs:
           set -e
           J=app/src/main/java/app/kindesk
           R=app/src/main/res
-          mkdir -p $J $R/values $R/drawable $R/drawable-nodpi $R/mipmap-anydpi-v26
+          mkdir -p $J $R/values $R/drawable $R/drawable-nodpi $R/mipmap-anydpi-v26 $R/xml
           for f in *.java; do
             case "$f" in
               Desk*|KindeskRelay.java|KindeskAccounts.java) ;;   # Windows-only and server-only files
@@ -29,6 +29,8 @@ jobs:
           done
           if [ -f AndroidManifest.xml ]; then mv AndroidManifest.xml app/src/main/; fi
           if [ -f colors.xml ]; then mv colors.xml $R/values/; fi
+          if [ -f strings.xml ]; then mv strings.xml $R/values/; fi
+          if [ -f kindesk_accessibility.xml ]; then mv kindesk_accessibility.xml $R/xml/; fi
           if [ -f ic_launcher.xml ]; then mv ic_launcher.xml $R/mipmap-anydpi-v26/; fi
           # App icons (PNG pictures of the Kindesk "K" logo)
           for f in ic_kindesk_full ic_kindesk_small ic_launcher_fg; do
@@ -74,8 +76,8 @@ jobs:
                   applicationId "app.kindesk"
                   minSdk 26
                   targetSdk 34
-                  versionCode 4
-                  versionName "0.4-internet-camera"
+                  versionCode 8
+                  versionName "0.8-remote-help"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
