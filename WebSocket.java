@@ -48,7 +48,7 @@ final class WebSocket implements Closeable {
 
     // ------------------------------------------------------------------ client
 
-    /** Turns "kindesk-relay.onrender.com" or "https://…" into a full ws/wss address ending in /ws. */
+    /** Turns "kindesk.onrender.com" or "https://…" into a full ws/wss address ending in /ws. */
     static String normalizeUrl(String server) {
         String s = server == null ? "" : server.trim();
         if (s.isEmpty()) return "";

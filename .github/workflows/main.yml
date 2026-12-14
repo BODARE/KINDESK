@@ -168,7 +168,7 @@ jobs:
           body: |
             Phone: download Kindesk.apk on your phone and install it.
             Windows: download Kindesk-Setup.exe (installer) or Kindesk-Windows.zip (unzip and run Kindesk.exe).
-            iPhone / any computer: open https://kindesk-relay.onrender.com/web in the browser.
+            iPhone / any computer: open https://kindesk.onrender.com/web in the browser.
             Play Store: upload Kindesk-PlayStore.aab in Google Play Console.
           files: |
             Kindesk.apk
