@@ -36,6 +36,7 @@ public final class KindeskRelay {
     private final Map<String, RelayRoom> rooms = new ConcurrentHashMap<>();
     private final AtomicLong bytesOut = new AtomicLong();
     private final Map<Conn, Boolean> all = new ConcurrentHashMap<>();
+    private final KindeskAccounts accounts = KindeskAccounts.fromEnvironment();
 
     public static void main(String[] args) throws IOException {
         int port = 8080;
@@ -200,11 +201,13 @@ public final class KindeskRelay {
             if (!upgrade) {
                 String[] parts = first.split(" ");
                 String path = parts.length > 1 ? parts[1] : "/";
-                if (path.startsWith("/join")) {
+                if (path.startsWith("/api/")) {
+                    api(s, in, head, first, path);
+                } else if (path.startsWith("/join")) {
                     htmlResponse(s, first.startsWith("HEAD ") ? "" : JOIN_PAGE);
                 } else {
                     plainResponse(s, first.startsWith("HEAD ") ? "" : "Kindesk relay is running. Rooms open: "
-                            + rooms.size() + "\n");
+                            + rooms.size() + ". Accounts: " + accounts.userCount() + "\n");
                 }
                 return;
             }
@@ -413,6 +416,54 @@ public final class KindeskRelay {
                     + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
             out.write(b);
+            out.flush();
+        } catch (IOException ignored) {
+            // Ignore.
+        } finally {
+            closeQuietly(s);
+        }
+    }
+
+    /** Account requests (sign up, sign in, locked box). Answers and closes the connection. */
+    private void api(Socket s, InputStream in, String head, String first, String path) {
+        try {
+            String method = first.split(" ")[0];
+            int q = path.indexOf('?');
+            if (q >= 0) path = path.substring(0, q);
+            int length = 0;
+            String cl = WebSocket.header(head, "Content-Length");
+            if (cl != null) length = Integer.parseInt(cl.trim());
+            if (length < 0 || length > KindeskAccounts.MAX_VAULT + 1024) {
+                apiResponse(s, new KindeskAccounts.Response(413, "Too much data."));
+                return;
+            }
+            byte[] body = new byte[length];
+            int off = 0;
+            while (off < length) {
+                int n = in.read(body, off, length - off);
+                if (n < 0) throw new IOException("cut off");
+                off += n;
+            }
+            String bearer = WebSocket.header(head, "Authorization");
+            if (bearer != null && bearer.startsWith("Bearer ")) bearer = bearer.substring(7).trim();
+            else bearer = null;
+            String who = WebSocket.header(head, "X-Forwarded-For");
+            if (who == null) who = String.valueOf(s.getInetAddress());
+            who = who.split(",")[0].trim();
+            apiResponse(s, accounts.handle(method, path, bearer, WebSocket.header(head, "X-Base-Version"), body, who));
+        } catch (IOException | RuntimeException e) {
+            apiResponse(s, new KindeskAccounts.Response(400, "Bad request."));
+        }
+    }
+
+    private static void apiResponse(Socket s, KindeskAccounts.Response r) {
+        try {
+            OutputStream out = s.getOutputStream();
+            String reason = r.code == 200 ? "OK" : r.code == 404 ? "Not Found" : "Error";
+            out.write(("HTTP/1.1 " + r.code + " " + reason + "\r\nContent-Type: " + r.type + "\r\nContent-Length: "
+                    + r.body.length + (r.version >= 0 ? "\r\nX-Version: " + r.version : "")
+                    + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(r.body);
             out.flush();
         } catch (IOException ignored) {
             // Ignore.

@@ -103,6 +103,8 @@ final class MeetingSession implements RoomClient.Listener {
     private volatile CaptionEngine captionEngine;
     private long lastPartialSent;
     volatile int myRoom;
+    /** This person's meeting history (on this device only). Starts once actually in the meeting. */
+    private volatile MeetingLog log;
 
     private volatile boolean speakerOn;
     private AudioTrack track;
@@ -110,7 +112,12 @@ final class MeetingSession implements RoomClient.Listener {
 
     /** Hosts a meeting. With a server address, people on any network can also join with the code. */
     static MeetingSession host(Context c, String name, String server) throws IOException {
-        String code = SecureChannel.newCode();
+        return host(c, name, server, null);
+    }
+
+    /** Hosts with a fixed code (a scheduled meeting), or a new code when {@code fixedCode} is null. */
+    static MeetingSession host(Context c, String name, String server, String fixedCode) throws IOException {
+        String code = fixedCode != null ? fixedCode : SecureChannel.newCode();
         RoomHub hub = new RoomHub(code);
         hub.start(Room.PORT);
         MeetingSession s = new MeetingSession(c, name, "127.0.0.1", null, code, hub);
@@ -320,6 +327,9 @@ final class MeetingSession implements RoomClient.Listener {
     }
 
     private void shutDown() {
+        MeetingLog l = log;
+        log = null;
+        if (l != null) l.end();
         CaptionEngine ce = captionEngine;
         captionEngine = null;
         if (ce != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(ce::stop);
@@ -508,6 +518,7 @@ final class MeetingSession implements RoomClient.Listener {
     public void onJoined(int id) {
         myId = id;
         waiting = false;
+        if (log == null) log = MeetingLog.start(app.getFilesDir(), code, isHost);
         client.sendState(sharing, micOn, cameraOn);
         Ui u = ui;
         if (u != null) {
@@ -519,6 +530,8 @@ final class MeetingSession implements RoomClient.Listener {
     @Override
     public void onRoster(List<Room.Person> list) {
         people = list;
+        MeetingLog l = log;
+        if (l != null) l.roster(list);
         Room.Person me = person(myId);
         int room = me != null ? me.room : 0;
         if (room != myRoom) {
@@ -567,6 +580,8 @@ final class MeetingSession implements RoomClient.Listener {
             return;
         }
         chat.add(new ChatLine(fromId, targetId, nameOf(fromId), text));
+        MeetingLog l = log;
+        if (l != null) l.chat();
         while (chat.size() > 300) chat.remove(0);
         if (fromId != myId) {
             unreadChat++;
@@ -594,6 +609,8 @@ final class MeetingSession implements RoomClient.Listener {
     public void onRoomState(int flags) {
         int before = roomFlags;
         roomFlags = flags;
+        MeetingLog l = log;
+        if (l != null) l.recording((flags & Room.F_RECORDING) != 0);
         String note = null;
         if ((flags & Room.F_RECORDING) != (before & Room.F_RECORDING)) {
             note = (flags & Room.F_RECORDING) != 0 ? "This meeting is being recorded." : "Recording stopped.";
@@ -655,6 +672,8 @@ final class MeetingSession implements RoomClient.Listener {
     public void onPoll(Room.Poll p) {
         Room.Poll before = poll;
         poll = p;
+        MeetingLog l = log;
+        if (l != null) l.poll(p);
         boolean isNew = p != null && (before == null || before.id != p.id);
         extras(isNew && p.open ? "New poll: " + p.question : null);
     }

@@ -36,12 +36,16 @@ public class MainActivity extends Activity {
         TextView tagline = Ui.centered(this, "Secure collaboration across every device", 17, Ui.MUTED, false);
         col.addView(tagline, Ui.wide(this, 4));
 
-        TextView badge = Ui.centered(this, "Version 0.5 · Join with a link", 13, Ui.VIOLET, true);
+        TextView badge = Ui.centered(this, "Version 0.6 · Scheduled meetings", 13, Ui.VIOLET, true);
         col.addView(badge, Ui.wide(this, 8));
 
         Button meeting = Ui.button(this, "Meetings: create or join", true);
         meeting.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)));
         col.addView(meeting, Ui.wide(this, 40));
+
+        Button plan = Ui.button(this, "Schedule, history & account", false);
+        plan.setOnClickListener(v -> startActivity(new Intent(this, PlannerActivity.class)));
+        col.addView(plan, Ui.wide(this, 12));
 
         Button share = Ui.button(this, "Share my screen", false);
         share.setOnClickListener(v -> startActivity(new Intent(this, ShareActivity.class)));
@@ -67,5 +71,6 @@ public class MainActivity extends Activity {
 
         scroll.addView(col);
         setContentView(scroll);
+        ReminderReceiver.schedule(this);
     }
 }

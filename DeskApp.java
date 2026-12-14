@@ -144,6 +144,7 @@ public final class DeskApp {
         final boolean fInternet = internet;
         final String fServer = server;
         SwingUtilities.invokeLater(() -> {
+            DeskPlanner.startReminders();
             if ("host".equals(fMode)) {
                 startHost(null, fName, fShare, fInternet, fServer);
             } else if ("join".equals(fMode) && fHost != null) {
@@ -154,8 +155,24 @@ public final class DeskApp {
         });
     }
 
+    /** Where this computer keeps scheduled meetings, history and the sign-in (private to this Windows user). */
+    static java.io.File dataFolder() {
+        String appData = System.getenv("APPDATA");
+        java.io.File f = appData != null && !appData.isEmpty()
+                ? new java.io.File(appData, "Kindesk")
+                : new java.io.File(System.getProperty("user.home"), ".kindesk");
+        f.mkdirs();
+        return f;
+    }
+
     static void startHost(JFrame from, String name, boolean shareNow, boolean internet, String server) {
-        String code = SecureChannel.newCode();
+        startHost(from, name, shareNow, internet, server, null);
+    }
+
+    /** Hosts with a fixed code (a scheduled meeting), or a new code when {@code fixedCode} is null. */
+    static void startHost(JFrame from, String name, boolean shareNow, boolean internet, String server,
+            String fixedCode) {
+        String code = fixedCode != null ? fixedCode : SecureChannel.newCode();
         RoomHub hub;
         try {
             hub = new RoomHub(code);
@@ -312,7 +329,7 @@ public final class DeskApp {
             super("Kindesk");
             setIconImages(logoIcons());
             setDefaultCloseOperation(EXIT_ON_CLOSE);
-            setSize(460, 720);
+            setSize(460, 780);
             setLocationRelativeTo(null);
 
             JPanel root = new JPanel();
@@ -371,6 +388,15 @@ public final class DeskApp {
                 startJoin(this, name.getText(), "", c, false, savedServer());
             });
             root.add(join);
+            root.add(Box.createVerticalStrut(18));
+            JButton plan = button("Schedule, history & account", SOFT, VIOLET);
+            plan.setAlignmentX(0.5f);
+            plan.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+            plan.addActionListener(e -> {
+                saveName(name.getText());
+                DeskPlanner.open(this);
+            });
+            root.add(plan);
             root.add(Box.createVerticalGlue());
 
             JLabel privacy = new JLabel("<html><div style='text-align:center;width:300px'>"

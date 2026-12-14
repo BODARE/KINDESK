@@ -1,6 +1,6 @@
 # Kindesk – Privacy Policy
 
-Version 0.4 (test version, with internet joining and camera) · Last updated: 30 November 2026
+Version 0.6 (test version: scheduled meetings, history and optional account) · Last updated: 14 December 2026
 
 Kindesk lets one phone show its screen live to another phone, so that a person you trust can help you.
 We built it so that your data stays yours.
@@ -26,7 +26,26 @@ cannot join, and cannot read anything it might capture from the network.
   other company.
 
 ## 4. What is stored
-Nothing. No recordings, screenshots, logs or accounts. Each picture is shown and then discarded.
+Screens, cameras, voices and chat text are **never stored**: each picture is shown and then discarded.
+
+**On your own device only**, Kindesk keeps:
+- your **scheduled meetings** (title, time, length, repeat, note, meeting code);
+- your **meeting history**: meeting name, start and end time, the names of the people who were there with the
+  time each was first and last seen, and the number of chat messages, raised hands and polls. Never what was said,
+  shown or written.
+
+You can delete one meeting, one history entry or all history at any time. History is limited to the last 500 meetings.
+
+## 4a. Optional Kindesk account
+You do not need an account. If you sign in, your schedule and history stay the same on your phone and computer:
+- Your **email and password never leave your device.** The server receives only a one-way number made from the
+  email and a sign-in key made from the password (PBKDF2, 120,000 rounds), which it hashes again with its own salt.
+- Your schedule and history are **locked on your device** with a second key made from your password
+  (AES-256-GCM) before they are uploaded. The server stores a locked box it cannot open.
+- The server keeps no emails, names, IP addresses or meeting content. Sign-ins expire after 90 days.
+- Because nobody else can open your data, **a forgotten password cannot be reset.** Your data stays on your devices;
+  make a new account to sync again.
+- **Delete my account** (in the app, needs your password) removes the account and its locked box from the server.
 The viewer's screen blocks screenshots and recent-apps previews of the shared picture.
 App backup is switched off.
 
@@ -52,6 +71,7 @@ The app does not ask for these permissions. The microphone and camera are used o
 | Display over other apps (optional) | To show the helper's pointer dot |
 | Microphone (meetings only) | To send your voice while your Mic button is on |
 | Camera (meetings only) | To send your camera picture while your Camera button is on |
+| Run at startup | So reminders for scheduled meetings still work after the phone restarts |
 
 ## 7. Remote control of computers
 Phones can never be controlled by others. A Windows computer can be controlled only after its owner

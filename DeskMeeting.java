@@ -132,6 +132,9 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
      * @param host   host address on the same Wi-Fi, or null to join through the internet server
      * @param server internet server address (for joining, or for a host that allows internet joining), or null
      */
+    /** This person's meeting history (on this computer only). */
+    private volatile MeetingLog log;
+
     DeskMeeting(String name, String host, String code, RoomHub hub, boolean shareNow, String server) {
         super("Kindesk meeting");
         this.myName = Room.cleanName(name);
@@ -551,8 +554,15 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         if (r == JOptionPane.YES_OPTION) leave();
     }
 
+    private void endLog() {
+        MeetingLog l = log;
+        log = null;
+        if (l != null) l.end();
+    }
+
     private void leave() {
         leaving = true;
+        endLog();
         if (recorder != null) stopRecording(true);
         share.stop();
         audio.stop();
@@ -636,6 +646,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     @Override
     public void onJoined(int id) {
+        if (log == null) log = MeetingLog.start(DeskApp.dataFolder(), code, hub != null);
         SwingUtilities.invokeLater(() -> {
             myId = id;
             client.sendState(share.isRunning(), audio.isMicOn(), false);
@@ -647,6 +658,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     @Override
     public void onRoster(List<Room.Person> list) {
+        MeetingLog l = log;
+        if (l != null) l.roster(list);
         SwingUtilities.invokeLater(() -> {
             Map<Integer, Room.Person> before = new LinkedHashMap<>(people);
             people.clear();
@@ -784,6 +797,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         SwingUtilities.invokeLater(() -> {
             if (leaving) return;
             leaving = true;
+            endLog();
             if (recorder != null) stopRecording(true);
             share.stop();
             audio.stop();
@@ -1103,6 +1117,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     @Override
     public void onChat(int fromId, int targetId, String text) {
+        MeetingLog l = log;
+        if (l != null) l.chat();
         if (targetId == Room.CHAT_BROADCAST) {
             SwingUtilities.invokeLater(() -> {
                 Room.Person p = people.get(fromId);
@@ -1133,6 +1149,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     @Override
     public void onRoomState(int f) {
+        MeetingLog l = log;
+        if (l != null) l.recording((f & Room.F_RECORDING) != 0);
         SwingUtilities.invokeLater(() -> {
             int old = flags;
             flags = f;
@@ -1214,6 +1232,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     @Override
     public void onPoll(Room.Poll p) {
+        MeetingLog l = log;
+        if (l != null) l.poll(p);
         SwingUtilities.invokeLater(() -> {
             poll = p;
             if (pollWindow == null) pollWindow = new DeskExtras.PollWindow(this, facade);

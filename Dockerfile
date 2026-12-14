@@ -2,7 +2,7 @@
 # It only passes along data that is already locked with the room code; it never sees the code.
 FROM eclipse-temurin:17-jdk AS build
 WORKDIR /src
-COPY KindeskRelay.java RelayLink.java WebSocket.java Room.java SecureChannel.java ./
+COPY KindeskRelay.java KindeskAccounts.java Account.java Planner.java RelayLink.java WebSocket.java Room.java SecureChannel.java ./
 RUN mkdir out && javac -d out *.java
 
 FROM eclipse-temurin:17-jre

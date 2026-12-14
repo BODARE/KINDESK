@@ -120,8 +120,15 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         if (s != null) shareInvite(s);
     }
 
+    /** Opens and hosts a scheduled meeting with its fixed code. */
+    static final String EXTRA_START_CODE = "start_code";
+    /** Opens and joins a meeting with this code. */
+    static final String EXTRA_JOIN_CODE = "join_code";
+
     /** Code and server from a tapped invite link, waiting to be joined. */
     private String pendingCode;
+    /** Code of a scheduled meeting to host, waiting for a name. */
+    private String pendingStart;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -144,7 +151,14 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     /** A tapped invite link (kindesk://join?code=…&server=…) fills in the code and the server. */
     private void readInviteLink(Intent intent) {
-        if (intent == null || intent.getData() == null) return;
+        if (intent == null) return;
+        String start = intent.getStringExtra(EXTRA_START_CODE);
+        String join = intent.getStringExtra(EXTRA_JOIN_CODE);
+        intent.removeExtra(EXTRA_START_CODE);
+        intent.removeExtra(EXTRA_JOIN_CODE);
+        if (start != null) pendingStart = Room.findCode(start);
+        if (join != null) pendingCode = Room.findCode(join);
+        if (intent.getData() == null) return;
         String link = intent.getData().toString();
         String code = Room.findCode(link);
         String server = Room.findServer(link);
@@ -255,7 +269,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
         TextView note = Ui.text(this, "Private by design: screens, cameras and voices are locked with the meeting "
                 + "code. The Kindesk server only passes along locked data and never sees the code. "
-                + "Nothing is recorded or saved.", 13, Ui.MUTED, false);
+                + "Screens, voices and chat are never saved.", 13, Ui.MUTED, false);
         note.setBackground(Ui.card(this));
         int p = Ui.dp(this, 14);
         note.setPadding(p, p, p, p);
@@ -268,11 +282,37 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         scroll.addView(col);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // Opened from a scheduled meeting: host it straight away if we already know the name.
+        if (pendingStart != null) {
+            if (savedName().isEmpty()) {
+                Toast.makeText(this, "Type your name, then open the meeting again from Schedule.", Toast.LENGTH_LONG).show();
+            } else {
+                String c = pendingStart;
+                pendingStart = null;
+                startScheduled(savedName(), c);
+                return;
+            }
+        }
         // Opened from an invite link: join straight away if we already know the name.
         if (pendingCode != null && !savedName().isEmpty()) {
             String c = pendingCode;
             pendingCode = null;
             joinFrom(savedName(), c);
+        }
+    }
+
+    /** Hosts a scheduled meeting with its fixed code, so the link sent earlier works. */
+    private void startScheduled(String name, String code) {
+        if (MeetingSession.current != null) {
+            showMeeting();
+            return;
+        }
+        try {
+            MeetingSession s = MeetingSession.host(this, name, savedServer(), code);
+            s.ui = this;
+            showMeeting();
+        } catch (IOException e) {
+            Toast.makeText(this, "Could not start the meeting on this phone.", Toast.LENGTH_LONG).show();
         }
     }
 

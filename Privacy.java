@@ -13,7 +13,7 @@ final class Privacy {
                     + "messages are copied.";
 
     static final String TEXT =
-            "Kindesk (version 0.4) – privacy policy\n\n"
+            "Kindesk (version 0.6) – privacy policy\n\n"
                     + "1. What is shared\n"
                     + "Only a live picture of your screen, and only after you tap Start sharing "
                     + "and Android's own \"Start now\" button. The helper can also send pointer "
@@ -35,8 +35,15 @@ final class Privacy {
                     + "receives the code, cannot see screens, cameras or voices, and stores nothing. "
                     + "No data goes to any other company.\n\n"
                     + "4. What is stored\n"
-                    + "Nothing. No recordings, no screenshots, no logs, no accounts, no "
-                    + "analytics, no ads, no tracking. Pictures are shown and then discarded.\n\n"
+                    + "Screens, voices, cameras and chat text are never stored: they are shown and then discarded. "
+                    + "On your own device only, Kindesk keeps your scheduled meetings and a meeting history "
+                    + "(meeting name, times, names of the people who were there, and counts of chats, hands and polls). "
+                    + "You can delete any item or all history at any time. No analytics, no ads, no tracking.\n\n"
+                    + "4a. Optional account\n"
+                    + "Only if you sign in. Your email and password never leave your device: the server gets a "
+                    + "one-way number and a key made from them. Your schedule and history are locked on your device "
+                    + "with your password (AES-256-GCM) before upload, so the server cannot read them. "
+                    + "Because of this, a forgotten password cannot be reset. You can delete your account in the app.\n\n"
                     + "5. What is never touched\n"
                     + "Your files, photos, contacts, messages, SMS/OTPs and location. "
                     + "The app does not even ask for these permissions. The microphone and camera are "
