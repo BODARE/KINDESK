@@ -1,4 +1,4 @@
-# Kindesk (version 0.5 – Join with a link)
+# Kindesk (version 0.6 – Scheduled meetings)
 
 Private screen sharing, camera, meetings and remote help for **Android phones and Windows computers**,
 on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encrypted with a one-time room code.
@@ -20,6 +20,9 @@ on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encry
 | Live captions | Makes captions of your speech (Android 13+, on the phone) and shows everyone's | Shows everyone's |
 | Breakout rooms (open, auto-split, move people, visit, message all rooms, close) | Yes (host / co-host) | Yes (host / co-host) |
 | Control a Windows computer after its owner clicks Allow | Tap to click | Full mouse + keyboard |
+| Schedule meetings (fixed link to send in advance, repeat daily / weekdays / weekly, reminder 10 min before) | Yes (notification) | Yes (while the app is open) |
+| Meeting history and reports (attendance, time, chats; summary of the last 30 days; export) | Yes (share as CSV) | Yes (save CSV for Excel) |
+| Optional account: same schedule and history on phone and PC, end-to-end locked | Yes | Yes |
 
 ## Step 1 (once): start the free Kindesk server on Render
 1. Go to **render.com** → sign up with your **GitHub** account (free plan).
@@ -30,6 +33,9 @@ on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encry
 
 Free-plan notes: the server sleeps after 15 minutes without use and takes up to a minute to wake up.
 The free plan has limited monthly data: fine for testing, not for large classes.
+Accounts: the free plan has no permanent disk, so the server forgets accounts when it restarts. The apps notice
+this and quietly re-create the account and upload their copy again (every signed-in device keeps all the data).
+For a permanent store, use a paid Render plan with a disk and set `KINDESK_DATA` to the disk folder.
 
 ## Step 2: get the apps
 **Download from GitHub:** https://github.com/BODARE/kinet/releases/latest (newest build; the invite-link page
@@ -47,12 +53,17 @@ Works on **mobile data or any Wi-Fi**: no IP address and no Wi-Fi setup needed.
 4. In the meeting: **Mic**, **Camera** (phones), **Share screen**, tap a tile to see it big,
    **Request control** for a PC (its owner must click **Allow**).
 
-## Limits of version 0.5
+5. **Schedule, history & account** (home screen): **+ Schedule a meeting** → pick the time → send the invitation.
+   At the time, tap **Start** (or the reminder) to open the meeting with the same link. **History** shows who came
+   and for how long. **Account** is optional: sign in on your phone and your PC to keep both the same.
+
+## Limits of version 0.6
 - An internet connection (mobile data or Wi-Fi) is needed on every device.
 - Windows cannot send its camera yet (it can see everyone else's).
 - Invite links open the app on Android; on Windows, paste the link into Join.
 - Over the internet, everything passes through the server, so speed depends on the server and your connection.
 - Up to 50 people per meeting; with many people, pictures update 2–3 times a second.
+- Windows reminders only appear while Kindesk is open. A forgotten account password cannot be reset (by design).
 
 ## Privacy
 See `PRIVACY_POLICY.md` (also inside the app). The internet server only passes along locked data and never
@@ -65,5 +76,8 @@ be controlled only after Allow.
 - Meetings: one device runs the hub; members connect directly (TCP 47810) or through the relay (WebSocket).
   All meeting messages are AES-GCM sealed with a key derived from the room code; the relay sees only a PBKDF2
   room id and sealed bytes.
+- Accounts: `KindeskAccounts.java` on the server (`/api/signup`, `/api/login`, `/api/vault`, `/api/logout`,
+  `/api/delete`); `Account.java` and `Planner.java` in the apps. The server stores only an email hash, a salted
+  verifier and one AES-GCM-locked box per account.
 - Files are kept flat in the repository; the workflow sorts them into folders and builds the APK and the
   Windows app, then attaches both to a Release.
