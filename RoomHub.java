@@ -338,7 +338,8 @@ final class RoomHub implements RelayLink.HostListener {
             if (join.type != Room.JOIN) throw new IOException("Not a Kindesk meeting app");
             String[] parts = new String(join.body, StandardCharsets.UTF_8).split("\t", 2);
             String name = Room.cleanName(parts[0]);
-            String kind = parts.length > 1 && Room.KIND_WINDOWS.equals(parts[1]) ? Room.KIND_WINDOWS : Room.KIND_ANDROID;
+            String kind = parts.length > 1 && Room.KIND_WINDOWS.equals(parts[1]) ? Room.KIND_WINDOWS
+                    : parts.length > 1 && Room.KIND_WEB.equals(parts[1]) ? Room.KIND_WEB : Room.KIND_ANDROID;
             // Only a connection from this very device can be the host: people on Wi-Fi or the internet never are.
             boolean local = socket != null && socket.getInetAddress().isLoopbackAddress();
 
@@ -347,7 +348,7 @@ final class RoomHub implements RelayLink.HostListener {
                 channel.send(Room.NOTICE, "This meeting is locked by the host.".getBytes(StandardCharsets.UTF_8));
                 throw new IOException("Room locked");
             }
-            if (members.size() >= Room.MAX_PEOPLE || waiting.size() >= Room.MAX_PEOPLE) {
+            if (members.size() >= maxPeople() || waiting.size() >= maxPeople()) {
                 channel.send(Room.NOTICE, "This meeting is full.".getBytes(StandardCharsets.UTF_8));
                 throw new IOException("Room full");
             }
@@ -391,7 +392,7 @@ final class RoomHub implements RelayLink.HostListener {
 
     /** Lets a person into the meeting (straight away, or after the host approved them). */
     private void admit(Member me) throws IOException {
-        if (members.size() >= Room.MAX_PEOPLE) {
+        if (members.size() >= maxPeople()) {
             me.send(sealer.seal(Room.NOTICE, "This meeting is full.".getBytes(StandardCharsets.UTF_8)));
             expel(me, null);
             return;
@@ -401,6 +402,7 @@ final class RoomHub implements RelayLink.HostListener {
         me.waiting = false;
         me.send(sealer.seal(Room.WELCOME, Room.intBytes(me.id)));
         me.send(sealer.seal(Room.ROOM_STATE, roomStateBody()));
+        if (webinar()) me.send(sealer.seal(Room.ATTENDEES, Room.intBytes(attendeeCount())));
         if (poll != null) me.send(sealer.seal(Room.POLL, Room.encodePoll(pollWithCounts())));
         broadcastRoster();
         sendWaitList();
@@ -422,9 +424,22 @@ final class RoomHub implements RelayLink.HostListener {
                     wantsShare = false; // the host only lets themselves and co-hosts share
                     sendTo(from, Room.MOD_ACTION, new byte[]{Room.ACT_STOP_SHARE});
                 }
+                boolean wantsMic = Room.readFlag(body, 1);
+                boolean wantsCamera = Room.readFlag(body, 2);
+                if (attendee(from)) {
+                    // In a webinar only the host and panelists are on stage; attendees watch and ask questions.
+                    if (wantsShare) sendTo(from, Room.MOD_ACTION, new byte[]{Room.ACT_STOP_SHARE});
+                    if (wantsMic) sendTo(from, Room.MOD_ACTION, new byte[]{Room.ACT_MUTE});
+                    if (wantsCamera) sendTo(from, Room.MOD_ACTION, new byte[]{Room.ACT_CAMERA_OFF});
+                    wantsShare = false;
+                    wantsMic = false;
+                    wantsCamera = false;
+                }
+                boolean changed = from.sharing != wantsShare || from.micOn != wantsMic || from.cameraOn != wantsCamera;
                 from.sharing = wantsShare;
-                from.micOn = Room.readFlag(body, 1);
-                from.cameraOn = Room.readFlag(body, 2);
+                from.micOn = wantsMic;
+                from.cameraOn = wantsCamera;
+                if (!changed) break;
                 if (!from.sharing) endAllControlFor(from.id);
                 broadcastRoster();
                 break;
@@ -514,7 +529,13 @@ final class RoomHub implements RelayLink.HostListener {
                 byte[] payload = text.getBytes(StandardCharsets.UTF_8);
                 byte[] wire = sealer.seal(Room.CHAT,
                         ByteBuffer.allocate(8 + payload.length).putInt(from.id).putInt(target).put(payload).array());
-                if (target < 0) {
+                if (target < 0 && attendee(from)) {
+                    // A webinar attendee's message is a question for the host and panelists, not for everyone.
+                    for (Member mod : members.values()) {
+                        if (isMod(mod)) mod.send(wire);
+                    }
+                    from.send(wire);
+                } else if (target < 0) {
                     toRoom(from, wire, false); // in breakout rooms, chat stays inside the room
                 } else {
                     Member to = members.get(target);
@@ -538,7 +559,14 @@ final class RoomHub implements RelayLink.HostListener {
                 long now = System.currentTimeMillis();
                 if (now - from.lastReaction < 400) break;
                 from.lastReaction = now;
-                toRoom(from, sealer.seal(Room.REACTION, Room.withId(from.id, body, 0, 1)), false);
+                byte[] rw = sealer.seal(Room.REACTION, Room.withId(from.id, body, 0, 1));
+                if (attendee(from)) {
+                    for (Member mod : members.values()) {
+                        if (isMod(mod)) mod.send(rw);
+                    }
+                } else {
+                    toRoom(from, rw, false);
+                }
                 break;
             }
             case Room.POLL_VOTE: {
@@ -611,20 +639,86 @@ final class RoomHub implements RelayLink.HostListener {
         }
     }
 
+    private final java.util.concurrent.atomic.AtomicBoolean rosterPending = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile long lastRosterAt;
+
+    /**
+     * Sends everyone the people list. In big meetings many joins arrive at once, so the list is
+     * sent at most every {@link Room#ROSTER_EVERY_MS}: one list for many changes, not one per change.
+     */
     private void broadcastRoster() {
+        if (members.size() <= Room.ROSTER_BATCH_FROM) {
+            sendRosterNow();
+            return;
+        }
+        if (!rosterPending.compareAndSet(false, true)) return; // already on its way
+        long wait = Math.max(0, lastRosterAt + Room.ROSTER_EVERY_MS - System.currentTimeMillis());
+        Thread t = new Thread(() -> {
+            sleepQuietly(wait);
+            rosterPending.set(false);
+            sendRosterNow();
+        }, "kindesk-roster");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void sendRosterNow() {
+        lastRosterAt = System.currentTimeMillis();
         try {
             List<Room.Person> people = new ArrayList<>();
-            for (Member m : members.values()) people.add(m.toPerson());
-            people.sort((a, b) -> Integer.compare(a.id, b.id));
-            byte[] wire = sealer.seal(Room.ROSTER, Room.encodeRoster(people));
+            List<Room.Person> stage = new ArrayList<>();
             for (Member m : members.values()) {
-                if (!m.viaInternet()) m.send(wire);
+                Room.Person p = m.toPerson();
+                people.add(p);
+                if (!attendee(m)) stage.add(p);
+            }
+            people.sort((a, b) -> Integer.compare(a.id, b.id));
+            stage.sort((a, b) -> Integer.compare(a.id, b.id));
+            boolean webinar = webinar();
+            // In a webinar everyone sees the stage (host and panelists) and a count; only they see the whole list.
+            byte[] wire = sealer.seal(Room.ROSTER, Room.encodeRoster(webinar ? stage : people));
+            byte[] full = webinar ? sealer.seal(Room.ROSTER, Room.encodeRoster(people)) : null;
+            byte[] count = webinar ? sealer.seal(Room.ATTENDEES, Room.intBytes(people.size() - stage.size())) : null;
+            for (Member m : members.values()) {
+                if (!m.viaInternet()) {
+                    m.send(wire);
+                    if (count != null) m.send(count);
+                }
             }
             RelayLink r = relay;
-            if (r != null && anyViaInternet()) r.broadcast(0, wire, false);
+            if (r != null && anyViaInternet()) {
+                r.broadcast(0, wire, false);
+                if (count != null) r.broadcast(0, count, false);
+            }
+            if (full != null) {
+                for (Member m : members.values()) {
+                    if (isMod(m)) m.send(full);
+                }
+            }
         } catch (IOException ignored) {
             // Could not build roster.
         }
+    }
+
+    private boolean webinar() {
+        return (roomFlags & Room.F_WEBINAR) != 0;
+    }
+
+    /** In a webinar, everyone except the host and panelists (co-hosts) only watches. */
+    private boolean attendee(Member m) {
+        return webinar() && !isMod(m);
+    }
+
+    private int attendeeCount() {
+        int n = 0;
+        for (Member m : members.values()) {
+            if (attendee(m)) n++;
+        }
+        return n;
+    }
+
+    private int maxPeople() {
+        return webinar() ? Room.MAX_WEBINAR : Room.MAX_PEOPLE;
     }
 
     // ------------------------------------------------------------------ host powers
@@ -701,6 +795,16 @@ final class RoomHub implements RelayLink.HostListener {
             case Room.HC_COHOST:
                 if (from.host && t != null && !t.host) {
                     t.cohost = flag;
+                    if (flag) t.hand = false; // a raised hand was answered: now a panelist
+                    if (!flag && webinar()) {
+                        // Back in the audience: off stage.
+                        if (t.micOn) forceMute(t);
+                        if (t.sharing) stopSharing(t);
+                        if (t.cameraOn) {
+                            t.cameraOn = false;
+                            sendTo(t, Room.MOD_ACTION, new byte[]{Room.ACT_CAMERA_OFF});
+                        }
+                    }
                     broadcastRoster();
                     sendWaitList();
                 }
@@ -742,7 +846,28 @@ final class RoomHub implements RelayLink.HostListener {
             case Room.HC_RECORD:
                 setFlag(Room.F_RECORDING, flag);
                 break;
+            case Room.HC_NOTES:
+                setFlag(Room.F_NOTES, flag);
+                break;
+            case Room.HC_WEBINAR:
+                if (!from.host) break; // only the host turns a meeting into a webinar
+                if (flag && breakoutCount > 0) closeBreakout();
+                setFlag(Room.F_WEBINAR, flag);
+                if (flag) {
+                    for (Member m : members.values()) {
+                        if (!attendee(m)) continue;
+                        if (m.micOn) forceMute(m);
+                        if (m.sharing) stopSharing(m);
+                        if (m.cameraOn) {
+                            m.cameraOn = false;
+                            sendTo(m, Room.MOD_ACTION, new byte[]{Room.ACT_CAMERA_OFF});
+                        }
+                    }
+                }
+                broadcastRoster();
+                break;
             case Room.HC_BREAKOUT_OPEN:
+                if (webinar()) break; // a webinar has no breakout rooms
                 openBreakout(from, target, flag);
                 break;
             case Room.HC_BREAKOUT_MOVE: {

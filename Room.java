@@ -22,7 +22,12 @@ final class Room {
     }
 
     static final int PORT = 47810;
-    static final int MAX_PEOPLE = 50;
+    /** People in a normal meeting; a webinar takes up to MAX_WEBINAR (the server copies pictures to everyone). */
+    static final int MAX_PEOPLE = 300;
+    static final int MAX_WEBINAR = 1000;
+    /** Above this many people, the people list is sent at most every ROSTER_EVERY_MS. */
+    static final int ROSTER_BATCH_FROM = 20;
+    static final int ROSTER_EVERY_MS = 700;
 
     // Message types (v0.2 one-to-one sharing uses 1–3; meetings use 10+).
     static final byte JOIN = 10;            // client -> hub: "name \t kind"
@@ -50,6 +55,7 @@ final class Room {
     static final byte POLL_VOTE = 32;       // client -> hub: poll id + option number
     static final byte WHITEBOARD = 33;      // client -> hub | hub -> everyone: see the WB_ codes
     static final byte CAPTION = 34;         // client -> hub: final flag + text | hub -> same room: int from + final flag + text
+    static final byte ATTENDEES = 35;       // hub -> everyone (webinar): int number of attendees who only watch
 
     // Host commands (HOST_CMD). Co-hosts may use all of them except HC_COHOST.
     static final byte HC_MUTE = 1;          // target
@@ -73,6 +79,8 @@ final class Room {
     static final byte HC_BREAKOUT_MOVE = 19;   // target person + payload int room (0 = main room)
     static final byte HC_BREAKOUT_CLOSE = 20;  // everyone back to the main room
     static final byte HC_BROADCAST = 21;       // payload: text sent to every room
+    static final byte HC_WEBINAR = 22;         // flag: webinar mode (host only): only the host and panelists speak and share
+    static final byte HC_NOTES = 23;           // flag: a host or co-host is taking meeting notes on their device (everyone is told)
 
     /** Chat target for a host message to all breakout rooms. */
     static final int CHAT_BROADCAST = -2;
@@ -85,6 +93,8 @@ final class Room {
     static final int F_WAITING_ROOM = 8;
     static final int F_RECORDING = 16;
     static final int F_BREAKOUT = 32;
+    static final int F_WEBINAR = 64;
+    static final int F_NOTES = 128;
 
     /** ROOM_STATE arrives as flags plus (number of breakout rooms << 8). */
     static int breakoutCount(int state) {
@@ -93,6 +103,7 @@ final class Room {
 
     static final byte ACT_MUTE = 1;
     static final byte ACT_STOP_SHARE = 2;
+    static final byte ACT_CAMERA_OFF = 3;
 
     static final byte WB_STROKE = 1;
     static final byte WB_CLEAR = 2;
@@ -118,6 +129,7 @@ final class Room {
 
     static final String KIND_ANDROID = "android";
     static final String KIND_WINDOWS = "windows";
+    static final String KIND_WEB = "web";
 
     // Voice: 16 kHz, 16-bit, mono, 20 ms packets.
     static final int SAMPLE_RATE = 16000;
@@ -540,7 +552,9 @@ final class Room {
     }
 
     static String inviteText(String server, String code) {
-        return "Join my Kindesk meeting:\n" + inviteLink(server, code) + "\nOr open Kindesk, tap Join and type the code: " + code;
+        return "Join my Kindesk meeting:\n" + inviteLink(server, code)
+                + "\nNo app? Join in your browser: https://" + serverHost(server) + "/web#" + code
+                + "\nOr open Kindesk, tap Join and type the code: " + code;
     }
 
     /** Keeps names short and printable. */

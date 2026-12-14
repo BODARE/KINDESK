@@ -59,6 +59,10 @@ final class RoomClient {
 
         /** We are connected but the host has not let us in yet. */
         /** Live caption text from someone in my room; isFinal = the sentence is finished. */
+        /** Webinar: how many attendees are watching (they are not in the people list). */
+        default void onAttendees(int count) {
+        }
+
         default void onCaption(int fromId, boolean isFinal, String text) {
         }
 
@@ -210,6 +214,9 @@ final class RoomClient {
                             listener.onCaption(Room.readInt(body), body[4] != 0,
                                     new String(body, 5, body.length - 5, StandardCharsets.UTF_8));
                         }
+                        break;
+                    case Room.ATTENDEES:
+                        if (body.length >= 4) listener.onAttendees(Room.readInt(body));
                         break;
                     case Room.WAITING:
                         listener.onWaiting();
@@ -391,6 +398,16 @@ final class RoomClient {
 
     void setRecording(boolean on) {
         hostCommand(Room.HC_RECORD, 0, on);
+    }
+
+    /** Host only: webinar mode (host and panelists on stage, everyone else watches and asks questions). */
+    void setWebinar(boolean on) {
+        hostCommand(Room.HC_WEBINAR, 0, on);
+    }
+
+    /** Tells everyone that this host or co-host is taking meeting notes on their own device. */
+    void setNotes(boolean on) {
+        hostCommand(Room.HC_NOTES, 0, on);
     }
 
     void openBreakout(int rooms, boolean autoAssign) {

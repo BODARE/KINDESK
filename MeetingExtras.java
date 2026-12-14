@@ -86,6 +86,39 @@ final class MeetingExtras {
         if (s.amMod()) {
             labels.add(s.roomCount() > 0 ? "Breakout rooms (open)" : "Breakout rooms");
             actions.add(() -> showBreakout(a, s));
+            labels.add(s.myNotesOn() ? "Stop meeting notes" : "Take meeting notes (on this phone)");
+            actions.add(() -> {
+                if (s.myNotesOn()) {
+                    s.setMyNotes(false);
+                    Toast.makeText(a, "Notes stopped. They are saved in History when the meeting ends.",
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    new AlertDialog.Builder(a)
+                            .setTitle("Take meeting notes?")
+                            .setMessage("This phone will note what people say (from live captions) and the public chat, "
+                                    + "and make a short summary: topics, decisions, action items and questions. "
+                                    + "Everything stays on this phone and goes into History. Everyone in the meeting "
+                                    + "sees NOTES. Private messages are never noted.\n\nFor speech to be noted, people "
+                                    + "turn on \"Make captions of my speech\".")
+                            .setPositiveButton("Start notes", (d, w) -> s.setMyNotes(true))
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                }
+            });
+            if (s.myNotesOn()) {
+                labels.add("Share notes so far");
+                actions.add(() -> {
+                    String n = s.notesSoFar();
+                    if (n == null) {
+                        Toast.makeText(a, "Nothing noted yet.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(android.content.Intent.EXTRA_TEXT, n);
+                    a.startActivity(android.content.Intent.createChooser(send, "Send the meeting notes"));
+                });
+            }
             labels.add("Record this meeting");
             actions.add(() -> new AlertDialog.Builder(a)
                     .setTitle("Recording")
@@ -94,6 +127,23 @@ final class MeetingExtras {
                             + "\n\nOn this phone you can also use Android's own screen recorder.")
                     .setPositiveButton("OK", null)
                     .show());
+        }
+        if (s.amHost()) {
+            labels.add(s.webinar() ? "End webinar mode" : "Webinar mode (big audience)");
+            actions.add(() -> {
+                if (s.webinar()) {
+                    s.setWebinar(false);
+                    return;
+                }
+                new AlertDialog.Builder(a)
+                        .setTitle("Turn on webinar mode?")
+                        .setMessage("For big audiences (up to 1,000 people). Only you and panelists (co-hosts) talk, "
+                                + "share and show cameras. Everyone else watches, raises hands and sends questions that "
+                                + "only you and the panelists see. Make someone a panelist from Participants.")
+                        .setPositiveButton("Turn on", (d, w) -> s.setWebinar(true))
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            });
         }
         labels.add(a.speakerView ? "Switch to gallery view" : "Switch to speaker view");
         actions.add(a::toggleView);
@@ -364,7 +414,8 @@ final class MeetingExtras {
                 actions.add(() -> s.host(Room.HC_STOP_SHARE, p.id, true));
             }
             if (s.amHost()) {
-                labels.add(p.cohost ? "Remove co-host role" : "Make co-host");
+                labels.add(s.webinar() ? (p.cohost ? "Move back to the audience" : "Make panelist (can talk and share)")
+                        : p.cohost ? "Remove co-host role" : "Make co-host");
                 actions.add(() -> s.host(Room.HC_COHOST, p.id, !p.cohost));
             }
             labels.add("Remove from meeting");

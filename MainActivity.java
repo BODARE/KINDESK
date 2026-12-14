@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
         TextView tagline = Ui.centered(this, "Secure collaboration across every device", 17, Ui.MUTED, false);
         col.addView(tagline, Ui.wide(this, 4));
 
-        TextView badge = Ui.centered(this, "Version 0.6 · Scheduled meetings", 13, Ui.VIOLET, true);
+        TextView badge = Ui.centered(this, "Version 0.7 · Browser join & webinars", 13, Ui.VIOLET, true);
         col.addView(badge, Ui.wide(this, 8));
 
         Button meeting = Ui.button(this, "Meetings: create or join", true);

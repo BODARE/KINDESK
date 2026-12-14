@@ -135,7 +135,7 @@ jobs:
         run: |
           set -e
           mkdir -p desk/src desk/classes desk/input
-          cp SecureChannel.java Room.java RoomHub.java RoomClient.java AudioMixer.java Net.java WebSocket.java RelayLink.java Planner.java Account.java MeetingLog.java Desk*.java desk/src/
+          cp SecureChannel.java Room.java RoomHub.java RoomClient.java AudioMixer.java Net.java WebSocket.java RelayLink.java Planner.java Account.java MeetingLog.java MeetingNotes.java Desk*.java desk/src/
           javac -encoding UTF-8 --release 17 -d desk/classes desk/src/*.java
           mkdir -p desk/classes/app/kindesk
           if [ -f kindesk-logo.png ]; then cp kindesk-logo.png desk/classes/app/kindesk/logo.png; fi

@@ -21,6 +21,9 @@ final class MeetingLog {
     private volatile List<String> lastNames = new ArrayList<>();
     private long lastSave;
     private boolean ended;
+    /** Meeting notes, only while this person has notes turned on (everyone sees NOTES). */
+    private MeetingNotes notes;
+    private volatile boolean notesOn;
 
     private MeetingLog(File folder, String code, boolean host) {
         this.folder = folder;
@@ -63,11 +66,38 @@ final class MeetingLog {
         if (!ended && on) visit.recorded = true;
     }
 
+    /** This person started or stopped taking notes. */
+    synchronized void notes(boolean on) {
+        if (ended) return;
+        notesOn = on;
+        if (on && notes == null) notes = new MeetingNotes();
+    }
+
+    boolean notesOn() {
+        return notesOn;
+    }
+
+    /** A final caption (what someone said) — kept only while notes are on. */
+    synchronized void said(String who, String text) {
+        if (notesOn && notes != null && !ended) notes.add(who, text, false);
+    }
+
+    /** A public chat message — kept only while notes are on. Private messages are never noted. */
+    synchronized void chatLine(String who, String text) {
+        if (notesOn && notes != null && !ended) notes.add(who, text, true);
+    }
+
+    /** The notes so far (for "Share notes" during the meeting), or null. */
+    synchronized String notesText() {
+        return notes == null || notes.isEmpty() ? null : notes.render(visit.title);
+    }
+
     /** The meeting ended for this person: save, and sync if signed in. */
     void end() {
         synchronized (this) {
             if (ended) return;
             ended = true;
+            if (notes != null && !notes.isEmpty()) visit.notes = notes.render(visit.title);
             planner.endVisit(visit, lastNames);
         }
         Planner.saveShared();

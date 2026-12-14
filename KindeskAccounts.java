@@ -37,7 +37,7 @@ import javax.crypto.spec.PBEKeySpec;
 final class KindeskAccounts {
 
     static final int MAX_USERS = 50_000;
-    static final int MAX_VAULT = 512 * 1024;
+    static final int MAX_VAULT = 2 * 1024 * 1024;
     static final int SERVER_ITERATIONS = 10_000;
     static final long TOKEN_LIFE = 90L * 24 * 3600_000L;
     static final int MAX_FAILS = 10;           // wrong passwords per account per 15 minutes

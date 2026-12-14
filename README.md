@@ -1,4 +1,4 @@
-# Kindesk (version 0.6 – Scheduled meetings)
+# Kindesk (version 0.7 – Browser join, big meetings, webinars)
 
 Private screen sharing, camera, meetings and remote help for **Android phones and Windows computers**,
 on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encrypted with a one-time room code.
@@ -23,6 +23,10 @@ on the same Wi-Fi **or from any network** (4G, other Wi-Fi). Everything is encry
 | Schedule meetings (fixed link to send in advance, repeat daily / weekdays / weekly, reminder 10 min before) | Yes (notification) | Yes (while the app is open) |
 | Meeting history and reports (attendance, time, chats; summary of the last 30 days; export) | Yes (share as CSV) | Yes (save CSV for Excel) |
 | Optional account: same schedule and history on phone and PC, end-to-end locked | Yes | Yes |
+| Join from a web browser with no app (camera, mic, screen share, chat, polls) | Also works in phone browsers | Yes: gives a PC its camera |
+| Big meetings: up to 300 people (the server copies each picture to everyone) | Yes | Yes |
+| Webinar mode: host and panelists on stage, up to 1,000 watching, questions to the speakers | Yes | Yes |
+| Meeting notes: captions and public chat saved on the host's device with a summary (topics, decisions, action items, questions) | Yes | Yes |
 
 ## Step 1 (once): start the free Kindesk server on Render
 1. Go to **render.com** → sign up with your **GitHub** account (free plan).
@@ -57,12 +61,21 @@ Works on **mobile data or any Wi-Fi**: no IP address and no Wi-Fi setup needed.
    At the time, tap **Start** (or the reminder) to open the meeting with the same link. **History** shows who came
    and for how long. **Account** is optional: sign in on your phone and your PC to keep both the same.
 
-## Limits of version 0.6
+6. **No app?** The invite link has **Join in this browser**: type your name and join from Chrome, Edge or
+   Firefox on a PC or phone. A PC can turn its webcam on this way.
+7. **Big audience:** the host picks **Webinar** (More menu on phones). Make speakers **panelists** from People.
+8. **Meeting notes:** a host or co-host picks **Notes**; everyone sees NOTES. Notes and the summary are saved in
+   History on that device. Speech is noted when speakers turn on captions.
+
+## Limits of version 0.7
 - An internet connection (mobile data or Wi-Fi) is needed on every device.
 - Windows cannot send its camera yet (it can see everyone else's).
 - Invite links open the app on Android; on Windows, paste the link into Join.
 - Over the internet, everything passes through the server, so speed depends on the server and your connection.
-- Up to 50 people per meeting; with many people, pictures update 2–3 times a second.
+- Up to 300 people per meeting and 1,000 in a webinar, but the free server's 5 GB a month is used up quickly by
+  big classes: use a paid server (Render Starter or a VPS) for real big meetings.
+- The Windows app itself still has no camera: join from the browser on that PC to show the webcam.
+- Recording and notes stay on the host's own device (no cloud recording, no cloud AI): this keeps meetings private.
 - Windows reminders only appear while Kindesk is open. A forgotten account password cannot be reset (by design).
 
 ## Privacy
