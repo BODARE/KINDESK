@@ -111,6 +111,23 @@ final class Lang {
         put("Apps", "ऐप्स", "अ‍ॅप्स");
         put("Type…", "टाइप…", "टाइप…");
 
+        // Updates
+        put("Check for updates", "अपडेट देखें", "अपडेट तपासा");
+        put("New Kindesk version", "Kindesk का नया संस्करण", "Kindesk ची नवी आवृत्ती");
+        put("A newer version is ready. Update now? Your meetings, history and settings stay.",
+                "नया संस्करण तैयार है। अभी अपडेट करें? आपकी मीटिंग, इतिहास और सेटिंग्स बनी रहेंगी।",
+                "नवी आवृत्ती तयार आहे. आता अपडेट करायचे? तुमच्या मीटिंग, इतिहास आणि सेटिंग्ज तशाच राहतील.");
+        put("Update", "अपडेट करें", "अपडेट करा");
+        put("Later", "बाद में", "नंतर");
+        put("Allow updates", "अपडेट की अनुमति दें", "अपडेटला परवानगी द्या");
+        put("Android needs your permission once so Kindesk can install its own updates. Switch on \"Allow from this "
+                        + "source\", then come back and tap Update again.",
+                "Kindesk अपने अपडेट इंस्टॉल कर सके, इसके लिए Android को एक बार आपकी अनुमति चाहिए। \"Allow from this "
+                        + "source\" चालू करें, फिर वापस आकर दोबारा \"अपडेट करें\" दबाएँ।",
+                "Kindesk ला स्वतःचे अपडेट इंस्टॉल करता यावेत म्हणून Android ला एकदा तुमची परवानगी हवी. \"Allow from this "
+                        + "source\" सुरू करा, मग परत येऊन पुन्हा \"अपडेट करा\" दाबा.");
+        put("Downloading the update…", "अपडेट डाउनलोड हो रहा है…", "अपडेट डाउनलोड होत आहे…");
+
         // Share and view (any network)
         put("Share this code", "यह कोड बताएँ", "हा कोड सांगा");
         put("On the other phone: open Kindesk, tap View another phone and type this code. Works on mobile data or any Wi-Fi.",

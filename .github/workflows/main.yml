@@ -153,7 +153,11 @@ jobs:
           KINDESK_KEYSTORE_PASSWORD: ${{ secrets.KINDESK_KEYSTORE_PASSWORD }}
           KINDESK_KEY_PASSWORD: ${{ secrets.KINDESK_KEY_PASSWORD }}
           KINDESK_KEY_ALIAS: ${{ secrets.KINDESK_KEY_ALIAS }}
-        run: gradle assembleRelease bundleRelease --no-daemon --stacktrace
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          # The Play Store updates apps itself: its file leaves out the self-update permission.
+          sed -i '/REQUEST_INSTALL_PACKAGES/d' app/src/main/AndroidManifest.xml
+          gradle bundleRelease --no-daemon --stacktrace
 
       - name: Name the app files
         run: |
