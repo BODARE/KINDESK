@@ -2,7 +2,7 @@
 # Render dashboard -> New -> Blueprint -> pick this repository.
 services:
   - type: web
-    name: kindesk-relay
+    name: kindesk
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
