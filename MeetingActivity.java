@@ -169,7 +169,36 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         super.onNewIntent(intent);
         setIntent(intent);
         readInviteLink(intent);
-        if (MeetingSession.current == null) showSetup();
+        if (MeetingSession.current == null) {
+            showSetup();
+            return;
+        }
+        // Another home-screen module was tapped while a session is running: do not just
+        // show the old screen again, ask to leave it so the new module can start.
+        if (pendingGetHelp || pendingShareScreen || pendingViewPhone) {
+            MeetingSession s = MeetingSession.current;
+            s.ui = this;
+            new AlertDialog.Builder(this)
+                    .setTitle(Lang.t("You are already in a session"))
+                    .setMessage(Lang.t("Leave the current session to open this?"))
+                    .setPositiveButton(Lang.t("Leave and open"), (d, w) -> {
+                        s.ui = null;
+                        s.leave();
+                        focusId = -1;
+                        panel = null;
+                        showSetup();
+                    })
+                    .setNegativeButton(Lang.t("Stay"), (d, w) -> {
+                        pendingGetHelp = false;
+                        pendingShareScreen = false;
+                        pendingViewPhone = false;
+                        showMeeting();
+                    })
+                    .setCancelable(false)
+                    .show();
+        } else {
+            showMeeting();
+        }
     }
 
     /** A tapped invite link (kindesk://join?code=…&server=…) fills in the code and the server. */
@@ -372,6 +401,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         }
         try {
             MeetingSession s = MeetingSession.host(this, name, savedServer(), null);
+            s.mode = "Sharing my screen";
             s.ui = this;
             showMeeting();
             toggleShare(); // Android asks once: "Start now"
@@ -429,6 +459,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         }
         try {
             MeetingSession s = MeetingSession.host(this, name, savedServer(), null);
+            s.mode = "Getting help";
             s.ui = this;
             showMeeting();
             toggleShare(); // Android asks once: "Start now"
@@ -545,6 +576,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         pendingCode = null;
         Toast.makeText(this, "Joining… the first time can take up to a minute.", Toast.LENGTH_LONG).show();
         MeetingSession s = MeetingSession.join(this, name, null, c, savedServer());
+        if (autoFocusShared) s.mode = "Viewing a phone";
         s.ui = this;
         showMeeting();
     }
@@ -602,7 +634,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(pad, pad, pad, pad / 2);
-        TextView title = Ui.text(this, "Kindesk meeting", 20, Ui.PAPER, true);
+        TextView title = Ui.text(this, s.mode.isEmpty() ? "Kindesk meeting" : s.mode, 20, Ui.PAPER, true);
         header.addView(title);
         countView = Ui.text(this, "", 13, 0xFFC9C5E8, false);
         header.addView(countView);
