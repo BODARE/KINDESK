@@ -334,6 +334,9 @@ final class MeetingSession implements RoomClient.Listener {
         }
     }
 
+    /** Which home-screen module started this session (shown as the screen title). */
+    String mode = "";
+
     void leave() {
         client.leave();
         shutDown();
