@@ -917,6 +917,11 @@ final class RoomHub implements RelayLink.HostListener {
         sendTo(m, Room.MOD_ACTION, new byte[]{Room.ACT_STOP_SHARE});
     }
 
+    /** New meetings start with the waiting room on: the host admits each person. */
+    void startWithWaitingRoom() {
+        roomFlags |= Room.F_WAITING_ROOM;
+    }
+
     private void setFlag(int flag, boolean on) {
         roomFlags = on ? (roomFlags | flag) : (roomFlags & ~flag);
         broadcastWire(null, wire(Room.ROOM_STATE, roomStateBody()));

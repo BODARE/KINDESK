@@ -1346,13 +1346,60 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         });
     }
 
+    private javax.swing.JDialog admitDialog;
+
+    /** Host and co-hosts: a small window for each person asking to join, with Admit and Deny. */
+    private void showAdmit(List<Room.Waiting> list, boolean newcomer) {
+        if (admitDialog != null) {
+            admitDialog.dispose();
+            admitDialog = null;
+        }
+        if (list.isEmpty()) return;
+        Room.Waiting w = list.get(list.size() - 1);
+        javax.swing.JDialog d = new javax.swing.JDialog(this, "Someone wants to join", false);
+        JPanel p = new JPanel();
+        p.setBackground(Color.WHITE);
+        p.setBorder(new javax.swing.border.EmptyBorder(18, 20, 16, 20));
+        p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.Y_AXIS));
+        JLabel title = DeskApp.label(w.name + " wants to join", Font.BOLD, 17, DeskApp.INK);
+        title.setAlignmentX(0f);
+        p.add(title);
+        JLabel sub = DeskApp.label(list.size() > 1 ? list.size() + " people are waiting" : "In the waiting room",
+                Font.PLAIN, 13, DeskApp.MUTED);
+        sub.setAlignmentX(0f);
+        p.add(sub);
+        p.add(javax.swing.Box.createVerticalStrut(14));
+        JPanel row = new JPanel(new java.awt.GridLayout(1, list.size() > 1 ? 3 : 2, 8, 0));
+        row.setOpaque(false);
+        row.setAlignmentX(0f);
+        JButton deny = DeskApp.button("Deny", DeskApp.SOFT, DeskApp.VIOLET);
+        deny.addActionListener(e -> client.hostCommand(Room.HC_DENY, w.id, false));
+        JButton admit = DeskApp.button("Admit", DeskApp.VIOLET, Color.WHITE);
+        admit.addActionListener(e -> client.hostCommand(Room.HC_ADMIT, w.id, false));
+        row.add(deny);
+        row.add(admit);
+        if (list.size() > 1) {
+            JButton all = DeskApp.button("Admit all", DeskApp.VIOLET, Color.WHITE);
+            all.addActionListener(e -> client.hostCommand(Room.HC_ADMIT_ALL, 0, false));
+            row.add(all);
+        }
+        p.add(row);
+        d.setContentPane(p);
+        d.pack();
+        d.setSize(Math.max(380, d.getWidth()), d.getHeight());
+        d.setLocation(getX() + getWidth() - d.getWidth() - 24, getY() + 70);
+        d.setAlwaysOnTop(true);
+        d.setVisible(true);
+        admitDialog = d;
+        if (newcomer) java.awt.Toolkit.getDefaultToolkit().beep();
+    }
+
     @Override
     public void onWaitList(List<Room.Waiting> list) {
         SwingUtilities.invokeLater(() -> {
-            if (list.size() > waitList.size()) {
-                showToast(list.get(list.size() - 1).name + " is waiting to join. Open People to let them in.");
-            }
+            boolean more = list.size() > waitList.size();
             waitList = list;
+            if (facade.iAmMod()) showAdmit(list, more);
             side.refresh();
             updateExtraButtons();
         });
