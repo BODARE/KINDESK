@@ -67,6 +67,83 @@ final class Lang {
     }
 
     static {
+
+        // Design E: welcome, home, circle, profile
+        put("Be there for your people,", "अपने लोगों के साथ रहें,", "आपल्या माणसांसोबत राहा,");
+        put("from anywhere.", "कहीं से भी।", "कुठूनही.");
+        put("Help family on their phone, call, or meet with a link. Free.", "परिवार की फ़ोन पर मदद करें, कॉल करें या लिंक से मिलें। मुफ़्त।", "कुटुंबीयांना फोनवर मदत करा, कॉल करा किंवा लिंकने भेटा. मोफत.");
+        put("Create your free account", "अपना मुफ़्त खाता बनाएँ", "तुमचे मोफत खाते तयार करा");
+        put("Keeps your circle and meetings the same on your phone and computer.", "आपका सर्कल और मीटिंग फ़ोन व कंप्यूटर पर एक जैसे रहते हैं।", "तुमचे सर्कल आणि मीटिंग फोन व कॉम्प्युटरवर सारखेच राहतात.");
+        put("Your name", "आपका नाम", "तुमचे नाव");
+        put("Email", "ईमेल", "ईमेल");
+        put("Password", "पासवर्ड", "पासवर्ड");
+        put("Password (at least 8 characters)", "पासवर्ड (कम से कम 8 अक्षर)", "पासवर्ड (किमान 8 अक्षरे)");
+        put("Sign in", "साइन इन", "साइन इन");
+        put("Create account", "खाता बनाएँ", "खाते तयार करा");
+        put("Create a free account", "मुफ़्त खाता बनाएँ", "मोफत खाते तयार करा");
+        put("I already have an account", "मेरा खाता पहले से है", "माझे खाते आधीच आहे");
+        put("Forgot password?", "पासवर्ड भूल गए?", "पासवर्ड विसरलात?");
+        put("Skip for now", "अभी छोड़ें", "आत्ता वगळा");
+        put("Your password never leaves this phone.", "आपका पासवर्ड इस फ़ोन से बाहर नहीं जाता।", "तुमचा पासवर्ड या फोनबाहेर जात नाही.");
+        put("Show", "दिखाएँ", "दाखवा");
+        put("Hide", "छिपाएँ", "लपवा");
+        put("Please wait…", "कृपया रुकें…", "कृपया थांबा…");
+        put("Type your name.", "अपना नाम लिखें।", "तुमचे नाव लिहा.");
+        put("Type a valid email address.", "सही ईमेल पता लिखें।", "योग्य ईमेल पत्ता लिहा.");
+        put("The password needs at least 8 characters.", "पासवर्ड में कम से कम 8 अक्षर चाहिए।", "पासवर्डमध्ये किमान 8 अक्षरे हवीत.");
+        put("Papa", "पापा", "बाबा");
+        put("Mummy", "मम्मी", "आई");
+        put("Didi", "दीदी", "ताई");
+        put("You", "आप", "तुम्ही");
+        put("Good morning", "सुप्रभात", "शुभ सकाळ");
+        put("Good afternoon", "नमस्ते", "नमस्कार");
+        put("Good evening", "शुभ संध्या", "शुभ संध्याकाळ");
+        put("Welcome", "स्वागत है", "स्वागत आहे");
+        put("YOUR CIRCLE", "आपका सर्कल", "तुमचे सर्कल");
+        put("Your circle", "आपका सर्कल", "तुमचे सर्कल");
+        put("In your circle", "आपके सर्कल में", "तुमच्या सर्कलमध्ये");
+        put("Help {name}", "{name} की मदद करें", "{name} ला मदत करा");
+        put("Call", "कॉल", "कॉल");
+        put("Add your family", "अपने परिवार को जोड़ें", "तुमचे कुटुंब जोडा");
+        put("Add someone", "किसी को जोड़ें", "कोणाला तरी जोडा");
+        put("Add", "जोड़ें", "जोडा");
+        put("New meeting", "नई मीटिंग", "नवीन मीटिंग");
+        put("Join with code", "कोड से जुड़ें", "कोडने सामील व्हा");
+        put("Share screen", "स्क्रीन दिखाएँ", "स्क्रीन दाखवा");
+        put("Schedule", "शेड्यूल", "वेळापत्रक");
+        put("I need help on this phone", "मुझे इस फ़ोन पर मदद चाहिए", "मला या फोनवर मदत हवी आहे");
+        put("Nothing happens until you tap Allow. Banking screens stay hidden.", "जब तक आप Allow नहीं दबाते, कुछ नहीं होता। बैंकिंग स्क्रीन छिपी रहती हैं।", "तुम्ही Allow दाबेपर्यंत काहीही होत नाही. बँकिंग स्क्रीन लपलेल्या राहतात.");
+        put("Connect", "जोड़ें", "जोडा");
+        put("Send a message", "संदेश भेजें", "संदेश पाठवा");
+        put("Not now", "अभी नहीं", "आत्ता नाही");
+        put("Who should help you?", "कौन आपकी मदद करे?", "तुम्हाला कोणी मदत करावी?");
+        put("Someone else (show a code)", "कोई और (कोड दिखाएँ)", "दुसरे कोणी (कोड दाखवा)");
+        put("Add to your circle", "अपने सर्कल में जोड़ें", "तुमच्या सर्कलमध्ये जोडा");
+        put("Name, e.g. Papa", "नाम, जैसे पापा", "नाव, उदा. बाबा");
+        put("Create & send code", "कोड बनाएँ और भेजें", "कोड तयार करून पाठवा");
+        put("I have a code", "मेरे पास कोड है", "माझ्याकडे कोड आहे");
+        put("Their name", "उनका नाम", "त्यांचे नाव");
+        put("Code they sent you", "उन्होंने भेजा कोड", "त्यांनी पाठवलेला कोड");
+        put("Send code", "कोड भेजें", "कोड पाठवा");
+        put("Send code again", "कोड फिर भेजें", "कोड पुन्हा पाठवा");
+        put("Rename", "नाम बदलें", "नाव बदला");
+        put("Remove from circle", "सर्कल से हटाएँ", "सर्कलमधून काढा");
+        put("Remove", "हटाएँ", "काढा");
+        put("Join meeting", "मीटिंग से जुड़ें", "मीटिंगमध्ये सामील व्हा");
+        put("Join", "जुड़ें", "सामील व्हा");
+        put("Home", "होम", "होम");
+        put("Circle", "सर्कल", "सर्कल");
+        put("Meetings", "मीटिंग", "मीटिंग");
+        put("Profile", "प्रोफ़ाइल", "प्रोफाइल");
+        put("Change my name", "मेरा नाम बदलें", "माझे नाव बदला");
+        put("Account and sync", "खाता और सिंक", "खाते आणि सिंक");
+        put("Check for updates", "अपडेट देखें", "अपडेट तपासा");
+        put("Sign out", "साइन आउट", "साइन आउट");
+        put("Sign in or create account", "साइन इन करें या खाता बनाएँ", "साइन इन करा किंवा खाते तयार करा");
+        put("Not signed in", "साइन इन नहीं", "साइन इन केलेले नाही");
+        put("Last used", "आख़िरी बार", "शेवटचा वापर");
+        put("Waiting for {name}", "{name} का इंतज़ार", "{name} ची वाट पाहत आहे");
+        put("Send a reminder", "याद दिलाएँ", "आठवण करून द्या");
         // Home screen
         put("Secure collaboration across every device", "हर डिवाइस पर सुरक्षित मीटिंग और मदद",
                 "प्रत्येक डिव्हाइसवर सुरक्षित मीटिंग आणि मदत");

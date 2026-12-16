@@ -2,101 +2,1070 @@ package app.kindesk;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.InputType;
+import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
+/**
+ * Kindesk's main screens (design E, "Family Circle"):
+ * a welcome with sign in / create account / skip, then Home (your circle first), Circle and Profile.
+ */
 public class MainActivity extends Activity {
+
+    private static final int WHITE = 0xFFFFFFFF;
+    private static final int RED = 0xFFD93A3F;
+    private static final int LINE = 0xFFE4E1F2;
+    private static final int PALE = 0xFFE2D6FB;
+    private static final int HINT = 0xFF9C98B5;
+
+    private FrameLayout frame;
+    private boolean signUpMode;
+    private boolean busy;
+    private String selectedCode; // the circle person shown in the card on Home
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Lang.init(this);
+        frame = new FrameLayout(this);
+        frame.setBackgroundColor(Ui.PAPER);
+        setContentView(frame);
+        if (needsWelcome()) showAuth();
+        else showHome();
+        ReminderReceiver.schedule(this);
+        Updater.checkSoon(this, false); // offers the newest version, if there is one
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (busy || frame.getTag() == null) return;
+        if (needsWelcome()) {
+            if (!"auth".equals(frame.getTag())) showAuth();
+        } else if ("home".equals(frame.getTag())) {
+            showHome();
+        } else if ("profile".equals(frame.getTag())) {
+            showProfile();
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        Object tag = frame.getTag();
+        if ("circle".equals(tag) || "profile".equals(tag)) {
+            showHome();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences("kindesk", MODE_PRIVATE);
+    }
+
+    private boolean needsWelcome() {
+        return Account.load(getFilesDir()) == null && !prefs().getBoolean("guest", false);
+    }
+
+    private String server() {
+        String s = prefs().getString("server", "");
+        return s == null || s.trim().isEmpty() ? Room.DEFAULT_SERVER : s;
+    }
+
+    private String savedName() {
+        String n = prefs().getString("name", "");
+        return n == null ? "" : n.trim();
+    }
+
+    // =================================================================== welcome: sign in / create account
+
+    private void showAuth() {
+        frame.setTag("auth");
+        frame.removeAllViews();
+        Ui.fitSystemBars(this, Ui.VIOLET);
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.PAPER);
         scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Ui.PAPER);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
 
-        LinearLayout col = Ui.column(this);
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-
+        // Purple header with the family-circle picture
+        FrameLayout hero = new FrameLayout(this);
+        hero.setBackground(bottomRounded(Ui.VIOLET, 40));
+        hero.addView(new OrbitView(this, orbitNames()), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
+        LinearLayout brand = new LinearLayout(this);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout logoBox = new FrameLayout(this);
+        logoBox.setBackground(round(WHITE, 10));
+        logoBox.setPadding(dp(3), dp(3), dp(3), dp(3));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_kindesk_full);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 96));
-        logoLp.topMargin = Ui.dp(this, 32);
-        col.addView(logo, logoLp);
+        logoBox.addView(logo, new FrameLayout.LayoutParams(dp(26), dp(26)));
+        brand.addView(logoBox);
+        TextView bn = Ui.text(this, "Kindesk", 18, WHITE, true);
+        bn.setPadding(dp(8), 0, 0, 0);
+        brand.addView(bn);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        bl.setMargins(dp(20), dp(16), 0, 0);
+        hero.addView(brand, bl);
+        FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        ll.setMargins(0, dp(14), dp(16), 0);
+        hero.addView(languageChip(), ll);
+        page.addView(hero, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
 
-        TextView title = Ui.centered(this, "Kindesk", 36, Ui.INK, true);
-        col.addView(title, Ui.wide(this, 16));
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(24), dp(22), dp(24), dp(20));
+        page.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        TextView tagline = Ui.centered(this, Lang.t("Secure collaboration across every device"), 17, Ui.MUTED, false);
-        col.addView(tagline, Ui.wide(this, 4));
+        if (signUpMode) {
+            body.addView(Ui.text(this, Lang.t("Create your free account"), 24, Ui.INK, true));
+            body.addView(Ui.text(this, Lang.t("Keeps your circle and meetings the same on your phone and computer."),
+                    14, Ui.MUTED, false), Ui.wide(this, 6));
+        } else {
+            TextView h = Ui.text(this, Lang.t("Be there for your people,"), 25, Ui.INK, true);
+            body.addView(h);
+            body.addView(Ui.text(this, Lang.t("from anywhere."), 25, Ui.VIOLET, true));
+            body.addView(Ui.text(this, Lang.t("Help family on their phone, call, or meet with a link. Free."),
+                    14, Ui.MUTED, false), Ui.wide(this, 8));
+        }
 
-        TextView badge = Ui.centered(this, "Version 1.0", 13, Ui.VIOLET, true);
-        col.addView(badge, Ui.wide(this, 8));
+        EditText name = null;
+        if (signUpMode) {
+            name = box(body, Lang.t("Your name"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, 18);
+            name.setText(savedName());
+        }
+        EditText email = box(body, Lang.t("Email"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, signUpMode ? 10 : 18);
+        EditText pw = passwordBox(body, signUpMode ? Lang.t("Password (at least 8 characters)") : Lang.t("Password"));
+        pw.setImeOptions(EditorInfo.IME_ACTION_DONE);
 
-        Button meeting = Ui.button(this, Lang.t("Meetings: create or join"), true);
-        meeting.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)));
-        col.addView(meeting, Ui.wide(this, 40));
+        TextView error = Ui.text(this, "", 14, RED, false);
+        error.setVisibility(View.GONE);
+        body.addView(error, Ui.wide(this, 10));
 
-        Button help = Ui.button(this, Lang.t("Get help (family controls this phone)"), false);
-        help.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)
-                .putExtra(MeetingActivity.EXTRA_GET_HELP, true)));
-        col.addView(help, Ui.wide(this, 12));
+        Button go = bigButton(signUpMode ? Lang.t("Create account") : Lang.t("Sign in"), Ui.VIOLET, WHITE);
+        body.addView(go, Ui.wide(this, 14));
+        final EditText nameField = name;
+        View.OnClickListener submit = v -> submit(nameField, email, pw, go, error);
+        go.setOnClickListener(submit);
+        pw.setOnEditorActionListener((v, id, ev) -> {
+            if (id == EditorInfo.IME_ACTION_DONE) {
+                submit.onClick(go);
+                return true;
+            }
+            return false;
+        });
 
-        Button plan = Ui.button(this, Lang.t("Schedule, history & account"), false);
-        plan.setOnClickListener(v -> startActivity(new Intent(this, PlannerActivity.class)));
-        col.addView(plan, Ui.wide(this, 12));
+        Button other = new Button(this);
+        other.setText(signUpMode ? Lang.t("I already have an account") : Lang.t("Create a free account"));
+        other.setAllCaps(false);
+        other.setTypeface(Typeface.DEFAULT_BOLD);
+        other.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        other.setTextColor(Ui.VIOLET);
+        GradientDrawable ob = round(WHITE, 16);
+        ob.setStroke(dp(2), 0xFFE4DDFA);
+        other.setBackground(ob);
+        other.setPadding(dp(12), dp(13), dp(12), dp(13));
+        other.setOnClickListener(v -> {
+            if (busy) return;
+            signUpMode = !signUpMode;
+            showAuth();
+        });
+        body.addView(other, Ui.wide(this, 10));
 
-        Button share = Ui.button(this, Lang.t("Share my screen"), false);
-        share.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)
-                .putExtra(MeetingActivity.EXTRA_SHARE_SCREEN, true)));
-        col.addView(share, Ui.wide(this, 12));
+        if (!signUpMode) {
+            TextView forgot = Ui.text(this, Lang.t("Forgot password?"), 14, Ui.MUTED, false);
+            forgot.setGravity(Gravity.CENTER);
+            forgot.setPadding(0, dp(12), 0, 0);
+            forgot.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle(Lang.t("Forgot password?"))
+                    .setMessage(Lang.t("Kindesk locks your saved data with your password, and nobody else has it, "
+                            + "not even Kindesk. So it cannot be reset. You can create a new account with another "
+                            + "email; your circle and meetings on this phone stay safe."))
+                    .setPositiveButton(Lang.t("OK"), null)
+                    .show());
+            body.addView(forgot);
+        }
 
-        Button view = Ui.button(this, Lang.t("View another phone"), false);
-        view.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)
-                .putExtra(MeetingActivity.EXTRA_VIEW_PHONE, true)));
-        col.addView(view, Ui.wide(this, 12));
+        View spacer = new View(this);
+        body.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
-        TextView privacy = Ui.text(this, Privacy.SHORT, 14, Ui.MUTED, false);
-        privacy.setBackground(Ui.card(this));
-        int p = Ui.dp(this, 16);
-        privacy.setPadding(p, p, p, p);
-        col.addView(privacy, Ui.wide(this, 32));
+        TextView skip = Ui.text(this, Lang.t("Skip for now"), 16, Ui.VIOLET, true);
+        skip.setGravity(Gravity.CENTER);
+        skip.setPadding(0, dp(18), 0, dp(6));
+        skip.setOnClickListener(v -> {
+            if (busy) return;
+            prefs().edit().putBoolean("guest", true).apply();
+            showHome();
+        });
+        body.addView(skip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        Button policy = Ui.button(this, Lang.t("Read the full privacy policy"), false);
-        policy.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle(Lang.t("Privacy policy"))
-                .setMessage(Privacy.TEXT)
-                .setPositiveButton("OK", null)
-                .show());
-        col.addView(policy, Ui.wide(this, 12));
+        LinearLayout trust = new LinearLayout(this);
+        trust.setGravity(Gravity.CENTER);
+        trust.addView(new Icon(this, Icon.SHIELD, 0xFF0E8F84), new LinearLayout.LayoutParams(dp(16), dp(16)));
+        TextView tt = Ui.text(this, Lang.t("Your password never leaves this phone."), 12, Ui.MUTED, false);
+        tt.setPadding(dp(6), 0, 0, 0);
+        trust.addView(tt);
+        trust.setOnClickListener(v -> showPrivacy());
+        body.addView(trust, Ui.wide(this, 4));
 
-        Button lang = Ui.button(this, Lang.t("Language") + ": " + Lang.currentName(), false);
-        lang.setOnClickListener(v -> new AlertDialog.Builder(this)
+        scroll.addView(page);
+        frame.addView(scroll);
+    }
+
+    /** Names drawn in the welcome picture: your saved circle, or a friendly example. */
+    private String[] orbitNames() {
+        List<Circle.Person> c = Circle.load(this);
+        String[] out = {Lang.t("Papa"), Lang.t("Mummy"), Lang.t("Didi")};
+        for (int i = 0; i < Math.min(3, c.size()); i++) out[i] = c.get(i).name;
+        return out;
+    }
+
+    private void submit(EditText name, EditText email, EditText pw, Button go, TextView error) {
+        if (busy) return;
+        String n = name == null ? "" : name.getText().toString().trim();
+        String e = email.getText().toString().trim();
+        String p = pw.getText().toString();
+        String problem = null;
+        if (name != null && n.isEmpty()) problem = Lang.t("Type your name.");
+        else if (!Account.looksLikeEmail(e)) problem = Lang.t("Type a valid email address.");
+        else if (p.length() < Account.MIN_PASSWORD) problem = Lang.t("The password needs at least 8 characters.");
+        if (problem != null) {
+            error.setText(problem);
+            error.setVisibility(View.VISIBLE);
+            return;
+        }
+        error.setVisibility(View.GONE);
+        busy = true;
+        go.setEnabled(false);
+        go.setText(Lang.t("Please wait…"));
+        boolean up = signUpMode;
+        Thread t = new Thread(() -> {
+            String msg = null;
+            try {
+                Account acc = up ? Account.signUp(server(), e, p, getFilesDir())
+                        : Account.signIn(server(), e, p, getFilesDir());
+                try {
+                    acc.sync(Planner.open(getFilesDir()));
+                } catch (IOException | RuntimeException ignored) {
+                    // Sync can happen later; the sign-in itself worked.
+                }
+            } catch (IOException | RuntimeException ex) {
+                msg = ex.getMessage() == null ? Lang.t("Something went wrong. Check the internet and try again.")
+                        : ex.getMessage();
+            }
+            String m = msg;
+            runOnUiThread(() -> {
+                busy = false;
+                if (m != null) {
+                    go.setEnabled(true);
+                    go.setText(up ? Lang.t("Create account") : Lang.t("Sign in"));
+                    error.setText(m);
+                    error.setVisibility(View.VISIBLE);
+                    return;
+                }
+                SharedPreferences.Editor ed = prefs().edit();
+                if (up) ed.putString("name", n);
+                else if (savedName().isEmpty()) ed.putString("name", nameFromEmail(e));
+                ed.putBoolean("guest", false).apply();
+                showHome();
+            });
+        }, "kindesk-signin");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static String nameFromEmail(String email) {
+        String s = email.contains("@") ? email.substring(0, email.indexOf('@')) : email;
+        s = s.replaceAll("[._\\-0-9]+", " ").trim();
+        if (s.isEmpty()) return "";
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    // =================================================================== home
+
+    private void showHome() {
+        frame.setTag("home");
+        frame.removeAllViews();
+        Ui.fitSystemBars(this, Ui.VIOLET);
+        List<Circle.Person> circle = Circle.load(this);
+        Circle.Person sel = null;
+        for (Circle.Person p : circle) if (p.code.equals(selectedCode)) sel = p;
+        if (sel == null && !circle.isEmpty()) {
+            sel = circle.get(0);
+            for (Circle.Person p : circle) if (p.lastUsed > sel.lastUsed) sel = p;
+            selectedCode = sel.code;
+        }
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.PAPER);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, 0, 0, dp(20));
+
+        // Purple header: greeting + your circle
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setBackground(bottomRounded(Ui.VIOLET, 36));
+        head.setPadding(dp(20), dp(16), dp(20), dp(56));
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout hello = new LinearLayout(this);
+        hello.setOrientation(LinearLayout.VERTICAL);
+        hello.addView(Ui.text(this, greeting(), 13, PALE, false));
+        String name = savedName();
+        hello.addView(Ui.text(this, name.isEmpty() ? Lang.t("Welcome") : name, 24, WHITE, true));
+        top.addView(hello, weight());
+        TextView me = avatar(initialOf(name), 0x26FFFFFF, WHITE, 42, 16);
+        GradientDrawable meBg = oval(0x26FFFFFF);
+        meBg.setStroke(dp(2), 0x99FFFFFF);
+        me.setBackground(meBg);
+        me.setContentDescription(Lang.t("Profile"));
+        me.setOnClickListener(v -> showProfile());
+        top.addView(me);
+        head.addView(top);
+
+        head.addView(Ui.text(this, Lang.t("YOUR CIRCLE"), 13, PALE, true), Ui.wide(this, 18));
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(4), dp(8), dp(4), 0);
+        for (Circle.Person p : circle) {
+            boolean on = p.code.equals(selectedCode);
+            row.addView(circleChip(p, on), chipLp());
+        }
+        row.addView(addChip(), chipLp());
+        hs.addView(row);
+        head.addView(hs, Ui.wide(this, 2));
+        col.addView(head);
+
+        // White card for the chosen person (or how to start a circle)
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(WHITE, 24));
+        card.setElevation(dp(6));
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.setMargins(dp(18), -dp(40), dp(18), 0);
+        if (sel != null) {
+            final Circle.Person who = sel;
+            LinearLayout pr = new LinearLayout(this);
+            pr.setGravity(Gravity.CENTER_VERTICAL);
+            pr.addView(avatar(who.initial(), who.bg(), who.fg(), 44, 18));
+            LinearLayout pt = new LinearLayout(this);
+            pt.setOrientation(LinearLayout.VERTICAL);
+            pt.setPadding(dp(12), 0, 0, 0);
+            pt.addView(Ui.text(this, who.name, 17, Ui.INK, true));
+            pt.addView(Ui.text(this, Lang.t("In your circle"), 12, 0xFF13865E, true));
+            pr.addView(pt, weight());
+            card.addView(pr);
+            LinearLayout br = new LinearLayout(this);
+            Button help = bigButton(Lang.t("Help {name}", who.name), Ui.VIOLET, WHITE);
+            help.setOnClickListener(v -> helpPerson(who));
+            Button call = bigButton(Lang.t("Call"), Ui.SOFT, Ui.VIOLET);
+            call.setOnClickListener(v -> callPerson(who));
+            LinearLayout.LayoutParams h1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f);
+            h1.rightMargin = dp(8);
+            br.addView(help, h1);
+            br.addView(call, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(br, Ui.wide(this, 14));
+        } else {
+            card.addView(Ui.text(this, Lang.t("Add your family"), 17, Ui.INK, true));
+            card.addView(Ui.text(this, Lang.t("Save Papa, Mummy or anyone you help. Next time, just tap their name "
+                    + "instead of typing a code."), 13, Ui.MUTED, false), Ui.wide(this, 4));
+            Button add = bigButton(Lang.t("Add someone"), Ui.VIOLET, WHITE);
+            add.setOnClickListener(v -> askAdd());
+            card.addView(add, Ui.wide(this, 12));
+        }
+        col.addView(card, clp);
+
+        // Four simple tiles
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(18), dp(18), dp(18), 0);
+        LinearLayout r1 = new LinearLayout(this);
+        r1.addView(tile(Icon.VIDEO, Ui.VIOLET, 0xFFECE4FC, Lang.t("New meeting"), v -> startActivity(
+                new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_NEW_MEETING, true))), half(true));
+        r1.addView(tile(Icon.JOIN, 0xFF2F6FDB, 0xFFE0EAFB, Lang.t("Join with code"), v -> askJoin()), half(false));
+        grid.addView(r1);
+        LinearLayout r2 = new LinearLayout(this);
+        r2.addView(tile(Icon.SHARE, 0xFFB85F06, 0xFFFCEBD9, Lang.t("Share screen"), v -> startActivity(
+                new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_SHARE_SCREEN, true))), half(true));
+        r2.addView(tile(Icon.CALENDAR, 0xFF0E8F84, 0xFFDDF6F3, Lang.t("Schedule"),
+                v -> startActivity(new Intent(this, PlannerActivity.class))), half(false));
+        grid.addView(r2, Ui.wide(this, 10));
+        col.addView(grid);
+
+        // The big "I need help" button
+        LinearLayout needHelp = new LinearLayout(this);
+        needHelp.setGravity(Gravity.CENTER);
+        needHelp.setBackground(round(Ui.TEAL, 18));
+        needHelp.setPadding(dp(14), dp(15), dp(14), dp(15));
+        needHelp.addView(new Icon(this, Icon.HELP, 0xFF06302C), new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView nh = Ui.text(this, Lang.t("I need help on this phone"), 16, 0xFF06302C, true);
+        nh.setPadding(dp(10), 0, 0, 0);
+        needHelp.addView(nh);
+        needHelp.setClickable(true);
+        needHelp.setOnClickListener(v -> askForHelp());
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.setMargins(dp(18), dp(16), dp(18), 0);
+        col.addView(needHelp, nlp);
+
+        TextView safe = Ui.centered(this, Lang.t("Nothing happens until you tap Allow. Banking screens stay hidden."),
+                12, Ui.MUTED, false);
+        safe.setPadding(dp(24), dp(12), dp(24), 0);
+        safe.setOnClickListener(v -> showPrivacy());
+        col.addView(safe);
+
+        scroll.addView(col);
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        page.addView(bottomNav("home"));
+        frame.addView(page);
+    }
+
+    private String greeting() {
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        if (h < 12) return Lang.t("Good morning");
+        if (h < 17) return Lang.t("Good afternoon");
+        return Lang.t("Good evening");
+    }
+
+    // ------------------------------------------------------------------ circle actions
+
+    /** Helping a saved person: they share their phone to you (they tap "I need help" and choose you). */
+    private void helpPerson(Circle.Person p) {
+        String me = savedName().isEmpty() ? Lang.t("me") : savedName();
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Help {name}", p.name))
+                .setMessage(Lang.t("Ask {name} to open Kindesk, tap I need help and choose you. Then tap Connect. "
+                        + "{name} will tap Allow before you can control the phone.", p.name))
+                .setPositiveButton(Lang.t("Connect"), (d, w) -> {
+                    Circle.touch(this, p);
+                    startActivity(new Intent(this, MeetingActivity.class)
+                            .putExtra(MeetingActivity.EXTRA_VIEW_CODE, p.code));
+                })
+                .setNeutralButton(Lang.t("Send a message"), (d, w) -> share(Lang.t("Send a message"),
+                        p.name + ", " + me + " " + "can help with your phone now. Open Kindesk, tap \"I need help\" "
+                                + "and choose " + me + "."))
+                .setNegativeButton(Lang.t("Not now"), null)
+                .show();
+    }
+
+    /** A video call: starts a new meeting and opens the share menu to send the link. */
+    private void callPerson(Circle.Person p) {
+        Circle.touch(this, p);
+        startActivity(new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_NEW_MEETING, true));
+    }
+
+    private void askForHelp() {
+        List<Circle.Person> circle = Circle.load(this);
+        if (circle.isEmpty()) {
+            startActivity(new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_GET_HELP, true));
+            return;
+        }
+        String[] items = new String[circle.size() + 1];
+        for (int i = 0; i < circle.size(); i++) items[i] = circle.get(i).name;
+        items[circle.size()] = Lang.t("Someone else (show a code)");
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Who should help you?"))
+                .setItems(items, (d, which) -> {
+                    Intent i = new Intent(this, MeetingActivity.class);
+                    if (which < circle.size()) {
+                        Circle.Person p = circle.get(which);
+                        Circle.touch(this, p);
+                        i.putExtra(MeetingActivity.EXTRA_HELP_CODE, p.code)
+                                .putExtra(MeetingActivity.EXTRA_HELP_WITH, p.name);
+                    } else {
+                        i.putExtra(MeetingActivity.EXTRA_GET_HELP, true);
+                    }
+                    startActivity(i);
+                })
+                .show();
+    }
+
+    private void askAdd() {
+        EditText n = Ui.input(this, Lang.t("Name, e.g. Papa"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Add to your circle"))
+                .setMessage(Lang.t("You will both keep one private code. Send it to them once, or type the code they "
+                        + "sent you."))
+                .setView(padded(n))
+                .setPositiveButton(Lang.t("Create & send code"), (d, w) -> {
+                    Circle.Person p = Circle.add(this, n.getText().toString(), null);
+                    if (p == null) {
+                        Toast.makeText(this, Lang.t("Type a name."), Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    selectedCode = p.code;
+                    refresh();
+                    share(Lang.t("Send code"), Circle.inviteText(savedName(), p.code));
+                })
+                .setNeutralButton(Lang.t("I have a code"), (d, w) -> askCode(n.getText().toString()))
+                .setNegativeButton(Lang.t("Not now"), null)
+                .show();
+    }
+
+    private void askCode(String name) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        EditText n = Ui.input(this, Lang.t("Their name"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        n.setText(name);
+        EditText c = Ui.input(this, Lang.t("Code they sent you"), InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        box.addView(n);
+        box.addView(c, Ui.wide(this, 8));
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("I have a code"))
+                .setView(padded(box))
+                .setPositiveButton(Lang.t("Add"), (d, w) -> {
+                    Circle.Person p = Circle.add(this, n.getText().toString(), c.getText().toString());
+                    if (p == null) {
+                        Toast.makeText(this, Lang.t("Check the name and the code."), Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    selectedCode = p.code;
+                    refresh();
+                })
+                .setNegativeButton(Lang.t("Not now"), null)
+                .show();
+    }
+
+    private void personMenu(Circle.Person p) {
+        String[] items = {Lang.t("Help {name}", p.name), Lang.t("Call"), Lang.t("Send code again"),
+                Lang.t("Rename"), Lang.t("Remove from circle")};
+        new AlertDialog.Builder(this)
+                .setTitle(p.name)
+                .setItems(items, (d, which) -> {
+                    if (which == 0) helpPerson(p);
+                    else if (which == 1) callPerson(p);
+                    else if (which == 2) share(Lang.t("Send code"), Circle.inviteText(savedName(), p.code));
+                    else if (which == 3) {
+                        EditText e = Ui.input(this, Lang.t("Name"), InputType.TYPE_CLASS_TEXT
+                                | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+                        e.setText(p.name);
+                        new AlertDialog.Builder(this).setTitle(Lang.t("Rename")).setView(padded(e))
+                                .setPositiveButton(Lang.t("OK"), (d2, w2) -> {
+                                    Circle.rename(this, p, e.getText().toString());
+                                    refresh();
+                                })
+                                .setNegativeButton(Lang.t("Not now"), null).show();
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle(Lang.t("Remove {name}?", p.name))
+                                .setMessage(Lang.t("Their private code is deleted from this phone."))
+                                .setPositiveButton(Lang.t("Remove"), (d2, w2) -> {
+                                    Circle.remove(this, p);
+                                    if (p.code.equals(selectedCode)) selectedCode = null;
+                                    refresh();
+                                })
+                                .setNegativeButton(Lang.t("Not now"), null).show();
+                    }
+                })
+                .show();
+    }
+
+    private void refresh() {
+        if ("circle".equals(frame.getTag())) showCircle();
+        else showHome();
+    }
+
+    private void askJoin() {
+        EditText code = Ui.input(this, Lang.t("Paste the link or type the code"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                        | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Join meeting"))
+                .setView(padded(code))
+                .setPositiveButton(Lang.t("Join"), (d, w) -> startActivity(new Intent(this, MeetingActivity.class)
+                        .putExtra(MeetingActivity.EXTRA_JOIN_CODE, code.getText().toString())))
+                .setNegativeButton(Lang.t("Not now"), null)
+                .show();
+    }
+
+    // =================================================================== circle page
+
+    private void showCircle() {
+        frame.setTag("circle");
+        frame.removeAllViews();
+        Ui.fitSystemBars(this, Ui.PAPER);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), dp(18), dp(20), dp(20));
+        col.addView(Ui.text(this, Lang.t("Your circle"), 26, Ui.INK, true));
+        col.addView(Ui.text(this, Lang.t("People you help or who help you. Each has a private code that only "
+                + "your two phones keep."), 14, Ui.MUTED, false), Ui.wide(this, 4));
+        List<Circle.Person> circle = Circle.load(this);
+        for (Circle.Person p : circle) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable g = round(WHITE, 18);
+            g.setStroke(dp(1), LINE);
+            r.setBackground(g);
+            r.setPadding(dp(14), dp(12), dp(14), dp(12));
+            r.addView(avatar(p.initial(), p.bg(), p.fg(), 46, 18));
+            LinearLayout t = new LinearLayout(this);
+            t.setOrientation(LinearLayout.VERTICAL);
+            t.setPadding(dp(12), 0, 0, 0);
+            t.addView(Ui.text(this, p.name, 16, Ui.INK, true));
+            t.addView(Ui.text(this, p.lastUsed > 0 ? Lang.t("Last used") + " " + Planner.when(p.lastUsed) : "", 12,
+                    Ui.MUTED, false));
+            r.addView(t, weight());
+            r.addView(Ui.text(this, "›", 22, HINT, false));
+            r.setClickable(true);
+            r.setOnClickListener(v -> personMenu(p));
+            col.addView(r, Ui.wide(this, 12));
+        }
+        Button add = bigButton("+ " + Lang.t("Add someone"), Ui.VIOLET, WHITE);
+        add.setOnClickListener(v -> askAdd());
+        col.addView(add, Ui.wide(this, 18));
+        scroll.addView(col);
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        page.addView(bottomNav("circle"));
+        frame.addView(page);
+    }
+
+    // =================================================================== profile page
+
+    private void showProfile() {
+        frame.setTag("profile");
+        frame.removeAllViews();
+        Ui.fitSystemBars(this, Ui.PAPER);
+        Account acc = Account.load(getFilesDir());
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), dp(24), dp(20), dp(20));
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        String name = savedName();
+        col.addView(avatar(initialOf(name), Ui.VIOLET, WHITE, 76, 30));
+        col.addView(Ui.centered(this, name.isEmpty() ? Lang.t("Your name") : name, 22, Ui.INK, true), Ui.wide(this, 10));
+        col.addView(Ui.centered(this, acc != null ? acc.email : Lang.t("Not signed in"), 14, Ui.MUTED, false));
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable lg = round(WHITE, 20);
+        lg.setStroke(dp(1), LINE);
+        list.setBackground(lg);
+        list.addView(profileRow(Lang.t("Change my name"), v -> askName()));
+        list.addView(profileRow(Lang.t("Language") + ": " + Lang.currentName(), v -> askLanguage()));
+        if (acc != null) {
+            list.addView(profileRow(Lang.t("Account and sync"), v -> startActivity(
+                    new Intent(this, PlannerActivity.class).putExtra("tab", "account"))));
+        }
+        list.addView(profileRow(Lang.t("Privacy policy"), v -> showPrivacy()));
+        if (!Updater.fromPlayStore(this)) {
+            list.addView(profileRow(Lang.t("Check for updates"), v -> Updater.checkSoon(this, true)));
+        }
+        list.addView(profileRow(acc != null ? Lang.t("Sign out") : Lang.t("Sign in or create account"),
+                v -> signOutOrIn(acc)));
+        col.addView(list, Ui.wide(this, 24));
+        col.addView(Ui.centered(this, "Kindesk " + version(), 12, 0xFF8A86A3, false), Ui.wide(this, 18));
+        scroll.addView(col);
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        page.addView(bottomNav("profile"));
+        frame.addView(page);
+    }
+
+    private View profileRow(String label, View.OnClickListener click) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(18), dp(16), dp(16), dp(16));
+        r.addView(Ui.text(this, label, 16, Ui.INK, false), weight());
+        r.addView(Ui.text(this, "›", 20, HINT, false));
+        r.setClickable(true);
+        r.setOnClickListener(click);
+        return r;
+    }
+
+    private void signOutOrIn(Account acc) {
+        if (acc == null) {
+            prefs().edit().putBoolean("guest", false).apply();
+            signUpMode = false;
+            showAuth();
+            return;
+        }
+        busy = true;
+        Thread t = new Thread(() -> {
+            acc.signOut();
+            runOnUiThread(() -> {
+                busy = false;
+                prefs().edit().putBoolean("guest", false).apply();
+                signUpMode = false;
+                showAuth();
+            });
+        }, "kindesk-signout");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void askName() {
+        EditText e = Ui.input(this, Lang.t("Your name"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        e.setText(savedName());
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Your name"))
+                .setView(padded(e))
+                .setPositiveButton(Lang.t("OK"), (d, w) -> {
+                    prefs().edit().putString("name", e.getText().toString().trim()).apply();
+                    showProfile();
+                })
+                .setNegativeButton(Lang.t("Not now"), null)
+                .show();
+    }
+
+    private void askLanguage() {
+        new AlertDialog.Builder(this)
                 .setTitle(Lang.t("Language"))
                 .setItems(Lang.NAMES, (d, which) -> {
                     Lang.set(this, Lang.CODES[which]);
-                    recreate();
+                    Object tag = frame.getTag();
+                    if ("auth".equals(tag)) showAuth();
+                    else if ("profile".equals(tag)) showProfile();
+                    else if ("circle".equals(tag)) showCircle();
+                    else showHome();
                 })
-                .show());
-        col.addView(lang, Ui.wide(this, 12));
+                .show();
+    }
 
-        if (!Updater.fromPlayStore(this)) {
-            Button update = Ui.button(this, Lang.t("Check for updates"), false);
-            update.setOnClickListener(v -> Updater.checkSoon(this, true));
-            col.addView(update, Ui.wide(this, 12));
+    private void showPrivacy() {
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Privacy policy"))
+                .setMessage(Privacy.SHORT + "\n\n" + Privacy.TEXT)
+                .setPositiveButton(Lang.t("OK"), null)
+                .show();
+    }
+
+    private void share(String title, String text) {
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(send, title));
+    }
+
+    // =================================================================== building blocks
+
+    private View bottomNav(String on) {
+        LinearLayout nav = new LinearLayout(this);
+        nav.setBackgroundColor(WHITE);
+        nav.setPadding(dp(8), dp(8), dp(8), dp(10));
+        nav.setElevation(dp(8));
+        nav.addView(navItem(Icon.HOME, Lang.t("Home"), "home".equals(on), v -> showHome()), weight());
+        nav.addView(navItem(Icon.PEOPLE, Lang.t("Circle"), "circle".equals(on), v -> showCircle()), weight());
+        nav.addView(navItem(Icon.VIDEO, Lang.t("Meetings"), false,
+                v -> startActivity(new Intent(this, MeetingActivity.class))), weight());
+        nav.addView(navItem(Icon.USER, Lang.t("Profile"), "profile".equals(on), v -> showProfile()), weight());
+        return nav;
+    }
+
+    private View navItem(int icon, String label, boolean on, View.OnClickListener click) {
+        LinearLayout it = new LinearLayout(this);
+        it.setOrientation(LinearLayout.VERTICAL);
+        it.setGravity(Gravity.CENTER_HORIZONTAL);
+        int color = on ? Ui.VIOLET : 0xFF6F6A8C;
+        it.addView(new Icon(this, icon, color), new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView t = Ui.text(this, label, 11, color, on);
+        t.setPadding(0, dp(3), 0, 0);
+        it.addView(t);
+        it.setClickable(true);
+        it.setContentDescription(label);
+        it.setOnClickListener(click);
+        return it;
+    }
+
+    private View circleChip(Circle.Person p, boolean on) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView a = avatar(p.initial(), p.bg(), p.fg(), 56, 22);
+        if (on) {
+            GradientDrawable g = oval(p.bg());
+            g.setStroke(dp(3), WHITE);
+            a.setBackground(g);
+        }
+        c.addView(a);
+        TextView n = Ui.centered(this, p.name, 12, WHITE, on);
+        n.setMaxLines(1);
+        n.setMaxWidth(dp(70));
+        n.setPadding(0, dp(5), 0, 0);
+        c.addView(n);
+        c.setClickable(true);
+        c.setContentDescription(p.name);
+        c.setOnClickListener(v -> {
+            selectedCode = p.code;
+            showHome();
+        });
+        c.setOnLongClickListener(v -> {
+            personMenu(p);
+            return true;
+        });
+        return c;
+    }
+
+    private View addChip() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView a = Ui.centered(this, "+", 24, WHITE, false);
+        GradientDrawable g = oval(0x26FFFFFF);
+        g.setStroke(dp(2), 0xB3FFFFFF, dp(5), dp(4));
+        a.setBackground(g);
+        c.addView(a, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        TextView n = Ui.centered(this, Lang.t("Add"), 12, WHITE, false);
+        n.setPadding(0, dp(5), 0, 0);
+        c.addView(n);
+        c.setClickable(true);
+        c.setContentDescription(Lang.t("Add someone"));
+        c.setOnClickListener(v -> askAdd());
+        return c;
+    }
+
+    private LinearLayout.LayoutParams chipLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(6);
+        return lp;
+    }
+
+    private TextView avatar(String letter, int bg, int fg, int sizeDp, int textSp) {
+        TextView a = Ui.centered(this, letter, textSp, fg, true);
+        a.setBackground(oval(bg));
+        a.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return a;
+    }
+
+    private static String initialOf(String name) {
+        String n = name == null ? "" : name.trim();
+        if (n.isEmpty()) return "K";
+        return n.substring(0, n.offsetByCodePoints(0, 1)).toUpperCase();
+    }
+
+    private View tile(int icon, int fg, int bg, String label, View.OnClickListener click) {
+        LinearLayout t = new LinearLayout(this);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable g = round(WHITE, 18);
+        g.setStroke(dp(1), LINE);
+        t.setBackground(g);
+        t.setPadding(dp(12), dp(12), dp(10), dp(12));
+        FrameLayout ic = new FrameLayout(this);
+        ic.setBackground(round(bg, 12));
+        ic.addView(new Icon(this, icon, fg), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        t.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView l = Ui.text(this, label, 14, Ui.INK, true);
+        l.setPadding(dp(10), 0, 0, 0);
+        t.addView(l, weight());
+        t.setClickable(true);
+        t.setOnClickListener(click);
+        return t;
+    }
+
+    private LinearLayout.LayoutParams half(boolean left) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        if (left) lp.rightMargin = dp(5);
+        else lp.leftMargin = dp(5);
+        return lp;
+    }
+
+    private Button bigButton(String label, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setTextColor(fg);
+        b.setBackground(round(bg, 16));
+        b.setPadding(dp(12), dp(13), dp(12), dp(13));
+        b.setMaxLines(1);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return b;
+    }
+
+    private TextView languageChip() {
+        TextView chip = Ui.text(this, Lang.currentName() + "  ▾", 13, WHITE, true);
+        chip.setBackground(round(0x33FFFFFF, 18));
+        chip.setPadding(dp(14), dp(7), dp(14), dp(7));
+        chip.setContentDescription(Lang.t("Language"));
+        chip.setOnClickListener(v -> askLanguage());
+        return chip;
+    }
+
+    private EditText box(LinearLayout parent, String hint, int type, int topDp) {
+        EditText e = Ui.input(this, hint, type);
+        e.setHintTextColor(HINT);
+        GradientDrawable g = round(WHITE, 14);
+        g.setStroke(dp(1), LINE);
+        e.setBackground(g);
+        e.setPadding(dp(16), dp(14), dp(16), dp(14));
+        parent.addView(e, Ui.wide(this, topDp));
+        return e;
+    }
+
+    private EditText passwordBox(LinearLayout parent, String hint) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable g = round(WHITE, 14);
+        g.setStroke(dp(1), LINE);
+        row.setBackground(g);
+        int hidden = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        EditText e = Ui.input(this, hint, hidden);
+        e.setHintTextColor(HINT);
+        e.setBackground(null);
+        e.setPadding(dp(16), dp(14), dp(8), dp(14));
+        row.addView(e, weight());
+        TextView show = Ui.text(this, Lang.t("Show"), 13, Ui.VIOLET, true);
+        show.setPadding(dp(10), dp(14), dp(16), dp(14));
+        show.setOnClickListener(v -> {
+            boolean isHidden = (e.getInputType() & InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0;
+            e.setInputType(isHidden ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    : hidden);
+            e.setSelection(e.getText().length());
+            show.setText(isHidden ? Lang.t("Hide") : Lang.t("Show"));
+        });
+        row.addView(show);
+        parent.addView(row, Ui.wide(this, 10));
+        return e;
+    }
+
+    private View padded(View v) {
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        box.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return box;
+    }
+
+    private int dp(float v) {
+        return Ui.dp(this, v);
+    }
+
+    private GradientDrawable round(int color, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private GradientDrawable bottomRounded(int color, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        float r = dp(radiusDp);
+        g.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        return g;
+    }
+
+    private static GradientDrawable oval(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color);
+        return g;
+    }
+
+    private LinearLayout.LayoutParams weight() {
+        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "1.0";
+        }
+    }
+
+    /** The welcome picture: you in the middle, your people around you on two rings. */
+    static final class OrbitView extends View {
+        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final String[] names;
+
+        OrbitView(Context c, String[] names) {
+            super(c);
+            this.names = names;
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setColor(0x38FFFFFF);
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setTypeface(Typeface.DEFAULT_BOLD);
         }
 
-        scroll.addView(col);
-        setContentView(scroll);
-        Ui.fitSystemBars(this, Ui.PAPER);
-        ReminderReceiver.schedule(this);
-        Updater.checkSoon(this, false); // offers the newest version, if there is one
+        @Override
+        protected void onDraw(Canvas c) {
+            float d = getResources().getDisplayMetrics().density;
+            float cx = getWidth() / 2f;
+            float cy = getHeight() * 0.55f;
+            ring.setStrokeWidth(1.5f * d);
+            c.drawCircle(cx, cy, 120 * d, ring);
+            c.drawCircle(cx, cy, 70 * d, ring);
+            person(c, cx, cy, 38 * d, 0xFFFFFFFF, Ui.VIOLET, Lang.t("You"), null, 17 * d, d);
+            float[][] at = {{-110, -55}, {100, -48}, {80, 80}};
+            float[] size = {27, 26, 23};
+            for (int i = 0; i < 3; i++) {
+                int[] col = Circle.COLORS[i];
+                String n = names[i];
+                String letter = n.isEmpty() ? "?" : n.substring(0, n.offsetByCodePoints(0, 1)).toUpperCase();
+                person(c, cx + at[i][0] * d, cy + at[i][1] * d, size[i] * d, col[0], col[1], letter, n, 19 * d, d);
+            }
+            // the "add" dot
+            Paint dash = new Paint(Paint.ANTI_ALIAS_FLAG);
+            dash.setStyle(Paint.Style.STROKE);
+            dash.setStrokeWidth(2 * d);
+            dash.setColor(0xB3FFFFFF);
+            dash.setPathEffect(new android.graphics.DashPathEffect(new float[]{5 * d, 4 * d}, 0));
+            c.drawCircle(cx - 88 * d, cy + 84 * d, 21 * d, dash);
+            text.setColor(0xFFFFFFFF);
+            text.setTextSize(22 * d);
+            c.drawText("+", cx - 88 * d, cy + 92 * d, text);
+        }
+
+        private void person(Canvas c, float x, float y, float r, int bg, int fg, String letter, String label,
+                            float size, float d) {
+            fill.setColor(0xFFFFFFFF);
+            if (label != null) c.drawCircle(x, y, r + 3 * d, fill);
+            fill.setColor(bg);
+            c.drawCircle(x, y, r, fill);
+            text.setColor(fg);
+            text.setTextSize(size);
+            c.drawText(letter, x, y + size * 0.36f, text);
+            if (label != null) {
+                text.setColor(0xFFFFFFFF);
+                text.setTextSize(12 * d);
+                c.drawText(label, x, y + r + 18 * d, text);
+            }
+        }
     }
 }
