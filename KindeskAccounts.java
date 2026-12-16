@@ -91,6 +91,14 @@ final class KindeskAccounts {
         return new KindeskAccounts(new File(dir == null || dir.trim().isEmpty() ? "kindesk-data" : dir.trim()));
     }
 
+    /** When each account was made (for the owner's sign-up counts; nothing else about the account). */
+    synchronized long[] createdTimes() {
+        long[] t = new long[users.size()];
+        int i = 0;
+        for (User u : users.values()) t[i++] = u.created;
+        return t;
+    }
+
     synchronized int userCount() {
         return users.size();
     }

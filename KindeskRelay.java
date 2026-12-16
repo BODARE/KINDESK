@@ -37,6 +37,29 @@ public final class KindeskRelay {
     private final AtomicLong bytesOut = new AtomicLong();
     private final Map<Conn, Boolean> all = new ConcurrentHashMap<>();
     private final KindeskAccounts accounts = KindeskAccounts.fromEnvironment();
+    private final KindeskAdmin admin = KindeskAdmin.fromEnvironment();
+
+    KindeskRelay() {
+        admin.connect(() -> all.size(), bytesOut::get, () -> {
+            java.util.List<KindeskAdmin.Live> list = new java.util.ArrayList<>();
+            for (RelayRoom r : rooms.values()) list.add(new KindeskAdmin.Live(1 + r.members.size(), r.started));
+            return list;
+        }, accounts::createdTimes);
+        Thread sampler = new Thread(() -> {
+            int n = 0;
+            while (true) {
+                try {
+                    Thread.sleep(5_000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                admin.sample();
+                if (++n % 60 == 0) admin.save();
+            }
+        }, "relay-stats");
+        sampler.setDaemon(true);
+        sampler.start();
+    }
     private final String webPage = loadWebPage();
     private final String deletePage = loadText("web-delete.html", "<p>Delete your account in the Kindesk app.</p>");
     private final String privacyPage = privacyHtml(loadText("PRIVACY_POLICY.md", "Kindesk privacy policy"));
@@ -183,6 +206,7 @@ public final class KindeskRelay {
         final Conn host;
         final Map<Integer, Conn> members = new ConcurrentHashMap<>();
         final AtomicInteger nextStream = new AtomicInteger(1);
+        final long started = System.currentTimeMillis();
 
         RelayRoom(String id, Conn host) {
             this.id = id;
@@ -204,7 +228,11 @@ public final class KindeskRelay {
             if (!upgrade) {
                 String[] parts = first.split(" ");
                 String path = parts.length > 1 ? parts[1] : "/";
-                if (path.startsWith("/api/")) {
+                if (path.equals("/admin") || path.startsWith("/admin/") || path.startsWith("/admin?")) {
+                    String who = WebSocket.header(head, "X-Forwarded-For");
+                    if (who == null) who = String.valueOf(s.getInetAddress());
+                    admin.handle(s, in, head, first, path, who.split(",")[0].trim());
+                } else if (path.startsWith("/api/")) {
                     api(s, in, head, first, path);
                 } else if (path.equals("/privacy") || path.startsWith("/privacy?")) {
                     htmlResponse(s, first.startsWith("HEAD ") ? "" : privacyPage);
@@ -257,6 +285,7 @@ public final class KindeskRelay {
 
     private void runHost(Conn c, String roomId) throws IOException {
         if (rooms.size() >= MAX_ROOMS) {
+            admin.refusedBusy();
             refuse(c, "The internet server is busy. Please try again later.");
             return;
         }
@@ -274,6 +303,7 @@ public final class KindeskRelay {
             }
         }
         c.room = room;
+        admin.meetingStarted();
         c.send(RelayLink.frame(RelayLink.READY, 0, new byte[0]));
         try {
             while (c.open) {
@@ -338,6 +368,7 @@ public final class KindeskRelay {
             return;
         }
         if (room.members.size() >= MAX_MEMBERS_PER_ROOM) {
+            admin.refusedBusy();
             refuse(c, "This meeting is full.");
             return;
         }
@@ -345,6 +376,7 @@ public final class KindeskRelay {
         c.stream = stream;
         c.room = room;
         room.members.put(stream, c);
+        admin.personJoined();
         c.send(RelayLink.frame(RelayLink.READY, stream, new byte[0]));
         room.host.send(RelayLink.frame(RelayLink.OPEN, stream, new byte[0]));
         try {
