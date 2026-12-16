@@ -69,6 +69,33 @@ final class Lang {
     static {
 
         // Design E: welcome, home, circle, profile
+        put("Change photo", "फ़ोटो बदलें", "फोटो बदला");
+        put("Add your name", "अपना नाम जोड़ें", "तुमचे नाव जोडा");
+        put("Edit profile", "प्रोफ़ाइल बदलें", "प्रोफाइल बदला");
+        put("ACCOUNT", "खाता", "खाते");
+        put("PRIVACY AND SECURITY", "गोपनीयता और सुरक्षा", "गोपनीयता आणि सुरक्षा");
+        put("APP", "ऐप", "ॲप");
+        put("Lock Kindesk with my screen lock", "Kindesk को स्क्रीन लॉक से बंद करें", "Kindesk स्क्रीन लॉकने बंद करा");
+        put("Ask for your fingerprint, PIN or pattern when Kindesk opens.", "Kindesk खुलने पर फ़िंगरप्रिंट, PIN या पैटर्न माँगें।", "Kindesk उघडताना फिंगरप्रिंट, PIN किंवा पॅटर्न विचारा.");
+        put("Set a screen lock in your phone's Settings first.", "पहले फ़ोन की सेटिंग्स में स्क्रीन लॉक लगाएँ।", "आधी फोनच्या सेटिंग्जमध्ये स्क्रीन लॉक लावा.");
+        put("How your data is kept safe", "आपका डेटा कैसे सुरक्षित रहता है", "तुमचा डेटा कसा सुरक्षित राहतो");
+        put("Delete everything on this phone", "इस फ़ोन से सब कुछ मिटाएँ", "या फोनवरून सर्व काही हटवा");
+        put("Choose a photo", "फ़ोटो चुनें", "फोटो निवडा");
+        put("Remove photo", "फ़ोटो हटाएँ", "फोटो काढा");
+        put("Profile photo", "प्रोफ़ाइल फ़ोटो", "प्रोफाइल फोटो");
+        put("No photo app found.", "कोई फ़ोटो ऐप नहीं मिला।", "फोटो ॲप सापडले नाही.");
+        put("About me, e.g. Helping my parents with tech", "मेरे बारे में, जैसे माता-पिता की टेक में मदद", "माझ्याबद्दल, उदा. आई-बाबांना टेकमध्ये मदत");
+        put("About me", "मेरे बारे में", "माझ्याबद्दल");
+        put("Others see only your name in meetings. Your photo and About me stay on this phone.", "मीटिंग में दूसरों को केवल आपका नाम दिखता है। फ़ोटो और 'मेरे बारे में' इसी फ़ोन पर रहते हैं।", "मीटिंगमध्ये इतरांना फक्त तुमचे नाव दिसते. फोटो आणि 'माझ्याबद्दल' याच फोनवर राहतात.");
+        put("Save", "सहेजें", "जतन करा");
+        put("Delete everything on this phone?", "इस फ़ोन से सब कुछ मिटाएँ?", "या फोनवरून सर्व काही हटवायचे?");
+        put("Delete everything", "सब मिटाएँ", "सर्व हटवा");
+        put("Everything was deleted from this phone.", "इस फ़ोन से सब कुछ मिटा दिया गया।", "या फोनवरून सर्व काही हटवले.");
+        put("Kindesk is locked", "Kindesk लॉक है", "Kindesk लॉक आहे");
+        put("Unlock", "अनलॉक", "अनलॉक");
+        put("Unlock Kindesk", "Kindesk अनलॉक करें", "Kindesk अनलॉक करा");
+        put("Use your fingerprint, PIN or pattern", "फ़िंगरप्रिंट, PIN या पैटर्न इस्तेमाल करें", "फिंगरप्रिंट, PIN किंवा पॅटर्न वापरा");
+        put("Could not use that photo.", "वह फ़ोटो इस्तेमाल नहीं हो सकी।", "तो फोटो वापरता आला नाही.");
         put("LIVE", "लाइव", "लाइव्ह");
         put("Not sharing yet", "अभी शेयर नहीं", "अजून शेअर नाही");
         put("Getting help", "मदद ली जा रही है", "मदत घेत आहे");

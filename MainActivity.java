@@ -42,6 +42,11 @@ public class MainActivity extends Activity {
     private static final int HINT = 0xFF9C98B5;
 
     private FrameLayout frame;
+    private static final int REQ_PHOTO = 41;
+    private static final int REQ_UNLOCK = 42;
+    private static final int REQ_LOCK_ON = 43;
+    /** Kindesk was unlocked with the phone's screen lock in this run of the app. */
+    private static boolean unlocked;
     private boolean signUpMode;
     private boolean busy;
     private String selectedCode; // the circle person shown in the card on Home
@@ -53,6 +58,11 @@ public class MainActivity extends Activity {
         frame = new FrameLayout(this);
         frame.setBackgroundColor(Ui.PAPER);
         setContentView(frame);
+        if (Profile.appLock(this) && !unlocked && Profile.phoneHasLock(this)) {
+            askUnlock();
+            return;
+        }
+        unlocked = true;
         if (needsWelcome()) showAuth();
         else showHome();
         ReminderReceiver.schedule(this);
@@ -62,7 +72,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (busy || frame.getTag() == null) return;
+        if (!unlocked || busy || frame.getTag() == null) return;
         if (needsWelcome()) {
             if (!"auth".equals(frame.getTag())) showAuth();
         } else if ("home".equals(frame.getTag())) {
@@ -347,10 +357,7 @@ public class MainActivity extends Activity {
         String name = savedName();
         hello.addView(Ui.text(this, name.isEmpty() ? Lang.t("Welcome") : name, 24, WHITE, true));
         top.addView(hello, weight());
-        TextView me = avatar(initialOf(name), 0x26FFFFFF, WHITE, 42, 16);
-        GradientDrawable meBg = oval(0x26FFFFFF);
-        meBg.setStroke(dp(2), 0x99FFFFFF);
-        me.setBackground(meBg);
+        View me = profileAvatar(42, 16, 0x26FFFFFF, WHITE, true);
         me.setContentDescription(Lang.t("Profile"));
         me.setOnClickListener(v -> showProfile());
         top.addView(me);
@@ -665,43 +672,303 @@ public class MainActivity extends Activity {
     private void showProfile() {
         frame.setTag("profile");
         frame.removeAllViews();
-        Ui.fitSystemBars(this, Ui.PAPER, WHITE);
+        Ui.fitSystemBars(this, Ui.VIOLET, WHITE);
         Account acc = Account.load(getFilesDir());
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.PAPER);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(20), dp(24), dp(20), dp(20));
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-        String name = savedName();
-        col.addView(avatar(initialOf(name), Ui.VIOLET, WHITE, 76, 30));
-        col.addView(Ui.centered(this, name.isEmpty() ? Lang.t("Your name") : name, 22, Ui.INK, true), Ui.wide(this, 10));
-        col.addView(Ui.centered(this, acc != null ? acc.email : Lang.t("Not signed in"), 14, Ui.MUTED, false));
+        col.setPadding(0, 0, 0, dp(20));
 
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable lg = round(WHITE, 20);
-        lg.setStroke(dp(1), LINE);
-        list.setBackground(lg);
-        list.addView(profileRow(Lang.t("Change my name"), v -> askName()));
-        list.addView(profileRow(Lang.t("Language") + ": " + Lang.currentName(), v -> askLanguage()));
+        // Purple header with the photo
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setGravity(Gravity.CENTER_HORIZONTAL);
+        head.setBackground(bottomRounded(Ui.VIOLET, 36));
+        head.setPadding(dp(20), dp(24), dp(20), dp(26));
+        FrameLayout ph = new FrameLayout(this);
+        ph.addView(profileAvatar(104, 40, WHITE, Ui.VIOLET, false), new FrameLayout.LayoutParams(dp(104), dp(104)));
+        FrameLayout cam = new FrameLayout(this);
+        GradientDrawable cb = oval(Ui.TEAL);
+        cb.setStroke(dp(3), Ui.VIOLET);
+        cam.setBackground(cb);
+        cam.addView(new Icon(this, Icon.VIDEO, 0xFF06302C), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        ph.addView(cam, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM | Gravity.END));
+        ph.setClickable(true);
+        ph.setContentDescription(Lang.t("Change photo"));
+        ph.setOnClickListener(v -> askPhoto());
+        head.addView(ph, new LinearLayout.LayoutParams(dp(108), dp(108)));
+        String name = savedName();
+        head.addView(Ui.centered(this, name.isEmpty() ? Lang.t("Add your name") : name, 24, WHITE, true), Ui.wide(this, 12));
+        String about = Profile.about(this);
+        head.addView(Ui.centered(this, about.isEmpty() ? (acc != null ? acc.email : Lang.t("Not signed in")) : about,
+                14, PALE, false), Ui.wide(this, 2));
+        TextView edit = Ui.text(this, Lang.t("Edit profile"), 14, WHITE, true);
+        edit.setBackground(round(0x33FFFFFF, 16));
+        edit.setPadding(dp(18), dp(8), dp(18), dp(8));
+        edit.setOnClickListener(v -> editProfile());
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        elp.topMargin = dp(14);
+        head.addView(edit, elp);
+        col.addView(head);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(18), dp(6), dp(18), 0);
+        col.addView(body);
+
+        body.addView(section(Lang.t("ACCOUNT")));
+        LinearLayout a = group();
         if (acc != null) {
-            list.addView(profileRow(Lang.t("Account and sync"), v -> startActivity(
+            a.addView(profileRow(Lang.t("Email") + ": " + acc.email, null));
+            a.addView(profileRow(Lang.t("Account and sync"), v -> startActivity(
                     new Intent(this, PlannerActivity.class).putExtra("tab", "account"))));
+            a.addView(profileRow(Lang.t("Sign out"), v -> signOutOrIn(acc)));
+        } else {
+            a.addView(profileRow(Lang.t("Sign in or create account"), v -> signOutOrIn(null)));
         }
-        list.addView(profileRow(Lang.t("Privacy policy"), v -> showPrivacy()));
+        body.addView(a);
+
+        body.addView(section(Lang.t("PRIVACY AND SECURITY")));
+        LinearLayout pr = group();
+        pr.addView(switchRow(Lang.t("Lock Kindesk with my screen lock"),
+                Lang.t("Ask for your fingerprint, PIN or pattern when Kindesk opens."), Profile.appLock(this), on -> {
+                    if (!on) {
+                        Profile.setAppLock(this, false);
+                        showProfile();
+                        return;
+                    }
+                    if (!Profile.phoneHasLock(this)) {
+                        Toast.makeText(this, Lang.t("Set a screen lock in your phone's Settings first."),
+                                Toast.LENGTH_LONG).show();
+                        showProfile();
+                        return;
+                    }
+                    confirmWithLock(REQ_LOCK_ON);
+                }));
+        pr.addView(profileRow(Lang.t("How your data is kept safe"), v -> showDataSafety()));
+        pr.addView(profileRow(Lang.t("Privacy policy"), v -> showPrivacy()));
+        pr.addView(profileRow(Lang.t("Delete everything on this phone"), v -> askWipe()));
+        body.addView(pr);
+
+        body.addView(section(Lang.t("APP")));
+        LinearLayout ap = group();
+        ap.addView(profileRow(Lang.t("Language") + ": " + Lang.currentName(), v -> askLanguage()));
         if (!Updater.fromPlayStore(this)) {
-            list.addView(profileRow(Lang.t("Check for updates"), v -> Updater.checkSoon(this, true)));
+            ap.addView(profileRow(Lang.t("Check for updates"), v -> Updater.checkSoon(this, true)));
         }
-        list.addView(profileRow(acc != null ? Lang.t("Sign out") : Lang.t("Sign in or create account"),
-                v -> signOutOrIn(acc)));
-        col.addView(list, Ui.wide(this, 24));
-        col.addView(Ui.centered(this, "Kindesk " + version(), 12, 0xFF8A86A3, false), Ui.wide(this, 18));
+        body.addView(ap);
+        body.addView(Ui.centered(this, "Kindesk " + version(), 12, 0xFF8A86A3, false), Ui.wide(this, 18));
+
         scroll.addView(col);
         page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         page.addView(bottomNav("profile"));
         frame.addView(page);
+    }
+
+    private TextView section(String t) {
+        TextView v = Ui.text(this, t, 12, Ui.MUTED, true);
+        v.setPadding(dp(6), dp(20), 0, dp(8));
+        return v;
+    }
+
+    private LinearLayout group() {
+        LinearLayout g = new LinearLayout(this);
+        g.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable lg = round(WHITE, 20);
+        lg.setStroke(dp(1), LINE);
+        g.setBackground(lg);
+        return g;
+    }
+
+    interface OnSwitch {
+        void changed(boolean on);
+    }
+
+    private View switchRow(String title, String sub, boolean on, OnSwitch change) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(18), dp(14), dp(14), dp(14));
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.addView(Ui.text(this, title, 16, Ui.INK, false));
+        t.addView(Ui.text(this, sub, 12, Ui.MUTED, false));
+        r.addView(t, weight());
+        android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setChecked(on);
+        sw.setOnCheckedChangeListener((b, v) -> change.changed(v));
+        r.addView(sw);
+        return r;
+    }
+
+    /** The person's photo in a circle, or their first letter. */
+    private View profileAvatar(int sizeDp, int textSp, int bg, int fg, boolean ring) {
+        android.graphics.Bitmap b = Profile.circlePhoto(this, dp(sizeDp));
+        if (b != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(b);
+            if (ring) {
+                GradientDrawable g = oval(0x00000000);
+                g.setStroke(dp(2), 0x99FFFFFF);
+                iv.setBackground(g);
+                iv.setPadding(dp(2), dp(2), dp(2), dp(2));
+            }
+            iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+            return iv;
+        }
+        TextView t = avatar(initialOf(savedName()), bg, fg, sizeDp, textSp);
+        if (ring) {
+            GradientDrawable g = oval(bg);
+            g.setStroke(dp(2), 0x99FFFFFF);
+            t.setBackground(g);
+        }
+        return t;
+    }
+
+    private void askPhoto() {
+        List<String> items = new ArrayList<>();
+        items.add(Lang.t("Choose a photo"));
+        if (Profile.hasPhoto(this)) items.add(Lang.t("Remove photo"));
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Profile photo"))
+                .setItems(items.toArray(new String[0]), (d, w) -> {
+                    if (w == 0) {
+                        Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                        pick.setType("image/*");
+                        pick.addCategory(Intent.CATEGORY_OPENABLE);
+                        try {
+                            startActivityForResult(Intent.createChooser(pick, Lang.t("Choose a photo")), REQ_PHOTO);
+                        } catch (RuntimeException e) {
+                            Toast.makeText(this, Lang.t("No photo app found."), Toast.LENGTH_LONG).show();
+                        }
+                    } else {
+                        Profile.removePhoto(this);
+                        showProfile();
+                    }
+                })
+                .show();
+    }
+
+    private void editProfile() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        EditText n = Ui.input(this, Lang.t("Your name"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        n.setText(savedName());
+        EditText ab = Ui.input(this, Lang.t("About me, e.g. Helping my parents with tech"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        ab.setText(Profile.about(this));
+        box.addView(Ui.text(this, Lang.t("Your name"), 13, Ui.MUTED, true));
+        box.addView(n);
+        box.addView(Ui.text(this, Lang.t("About me"), 13, Ui.MUTED, true), Ui.wide(this, 12));
+        box.addView(ab);
+        box.addView(Ui.text(this, Lang.t("Others see only your name in meetings. Your photo and About me stay on "
+                + "this phone."), 12, Ui.MUTED, false), Ui.wide(this, 10));
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Edit profile"))
+                .setView(padded(box))
+                .setPositiveButton(Lang.t("Save"), (d, w) -> {
+                    prefs().edit().putString("name", n.getText().toString().trim()).apply();
+                    Profile.setAbout(this, ab.getText().toString());
+                    showProfile();
+                })
+                .setNeutralButton(Lang.t("Change photo"), (d, w) -> askPhoto())
+                .setNegativeButton(Lang.t("Cancel"), null)
+                .show();
+    }
+
+    private void showDataSafety() {
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("How your data is kept safe"))
+                .setMessage(Lang.t("• Your photo, About me and circle stay only on this phone, in Kindesk's private "
+                        + "storage. No other app can read them.\n"
+                        + "• Meetings and screens are locked with the meeting code. The Kindesk server only passes "
+                        + "locked data along and cannot see it. Nothing is recorded unless the host records on "
+                        + "their own device.\n"
+                        + "• If you sign in, your schedule and history are locked with your password before they "
+                        + "leave this phone. Kindesk cannot read them.\n"
+                        + "• Nobody can control this phone unless you tap Allow, and banking, UPI and password "
+                        + "screens are always hidden.\n"
+                        + "• Kindesk data is not included in phone backups.\n"
+                        + "• You can delete everything on this phone, or delete your account, at any time."))
+                .setPositiveButton(Lang.t("OK"), null)
+                .show();
+    }
+
+    private void askWipe() {
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Delete everything on this phone?"))
+                .setMessage(Lang.t("This removes your profile, photo, circle, scheduled meetings, history and "
+                        + "sign-in from this phone. It cannot be undone. (Your online account stays; delete it from "
+                        + "Account and sync.)"))
+                .setPositiveButton(Lang.t("Delete everything"), (d, w) -> {
+                    Profile.wipeAll(this);
+                    Toast.makeText(this, Lang.t("Everything was deleted from this phone."), Toast.LENGTH_LONG).show();
+                    finishAffinity();
+                    System.exit(0);
+                })
+                .setNegativeButton(Lang.t("Cancel"), null)
+                .show();
+    }
+
+    private void askUnlock() {
+        frame.removeAllViews();
+        Ui.fitSystemBars(this, Ui.VIOLET);
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER);
+        c.setBackgroundColor(Ui.VIOLET);
+        FrameLayout logoBox = new FrameLayout(this);
+        logoBox.setBackground(round(WHITE, 24));
+        logoBox.setPadding(dp(8), dp(8), dp(8), dp(8));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_kindesk_full);
+        logoBox.addView(logo, new FrameLayout.LayoutParams(dp(64), dp(64)));
+        c.addView(logoBox);
+        c.addView(Ui.centered(this, Lang.t("Kindesk is locked"), 22, WHITE, true), Ui.wide(this, 18));
+        Button u = bigButton(Lang.t("Unlock"), WHITE, Ui.VIOLET);
+        u.setOnClickListener(v -> confirmWithLock(REQ_UNLOCK));
+        LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.WRAP_CONTENT);
+        ul.topMargin = dp(24);
+        c.addView(u, ul);
+        frame.addView(c);
+        confirmWithLock(REQ_UNLOCK);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void confirmWithLock(int request) {
+        android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        Intent i = km == null ? null : km.createConfirmDeviceCredentialIntent(Lang.t("Unlock Kindesk"),
+                Lang.t("Use your fingerprint, PIN or pattern"));
+        if (i == null) {
+            onActivityResult(request, RESULT_OK, null);
+            return;
+        }
+        startActivityForResult(i, request);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PHOTO) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                if (!Profile.savePhoto(this, data.getData())) {
+                    Toast.makeText(this, Lang.t("Could not use that photo."), Toast.LENGTH_LONG).show();
+                }
+            }
+            showProfile();
+        } else if (requestCode == REQ_UNLOCK) {
+            if (resultCode == RESULT_OK) {
+                unlocked = true;
+                if (needsWelcome()) showAuth();
+                else showHome();
+            }
+        } else if (requestCode == REQ_LOCK_ON) {
+            Profile.setAppLock(this, resultCode == RESULT_OK);
+            showProfile();
+        }
     }
 
     private View profileRow(String label, View.OnClickListener click) {
@@ -709,9 +976,11 @@ public class MainActivity extends Activity {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(dp(18), dp(16), dp(16), dp(16));
         r.addView(Ui.text(this, label, 16, Ui.INK, false), weight());
-        r.addView(Ui.text(this, "›", 20, HINT, false));
-        r.setClickable(true);
-        r.setOnClickListener(click);
+        if (click != null) {
+            r.addView(Ui.text(this, "›", 20, HINT, false));
+            r.setClickable(true);
+            r.setOnClickListener(click);
+        }
         return r;
     }
 
