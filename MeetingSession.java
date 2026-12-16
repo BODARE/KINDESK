@@ -169,22 +169,21 @@ final class MeetingSession implements RoomClient.Listener {
 
     private void openToInternet(String server) {
         internetStatus = "Connecting to the Kindesk server… (up to a minute the first time)";
-        Thread t = new Thread(() -> {
-            try {
-                hub.openToInternet(server, reason -> {
-                    internetStatus = "Not connected to the Kindesk server: " + reason;
-                    Ui u = ui;
-                    if (u != null) u.refresh();
-                });
-                internetStatus = "Ready: anyone with the link or code can join";
-            } catch (Exception e) {
-                internetStatus = "Could not reach the Kindesk server. Check mobile data or Wi-Fi. " + e.getMessage();
+        hub.keepOpenToInternet(server, new RoomHub.RelayStatus() {
+            @Override
+            public void onRelayClosed(String reason) {
+                internetStatus = "Reconnecting to the Kindesk server… (" + reason + ")";
+                Ui u = ui;
+                if (u != null) u.refresh();
             }
-            Ui u = ui;
-            if (u != null) u.refresh();
-        }, "kindesk-open-internet");
-        t.setDaemon(true);
-        t.start();
+
+            @Override
+            public void onRelayReady() {
+                internetStatus = "Ready: anyone with the link or code can join";
+                Ui u = ui;
+                if (u != null) u.refresh();
+            }
+        });
     }
 
     Room.Person person(int id) {

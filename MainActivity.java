@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        RelayLink.warmUp(server());
         if (!unlocked || busy || frame.getTag() == null) return;
         if (needsWelcome()) {
             if (!"auth".equals(frame.getTag())) showAuth();
