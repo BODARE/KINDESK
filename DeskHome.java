@@ -320,6 +320,9 @@ final class DeskHome extends JFrame {
         side.add(menu("Schedule", false, () -> DeskPlanner.open(this)));
         side.add(menu("Settings", false, this::settings));
         side.add(Box.createVerticalGlue());
+        JComponent me = profileChip();
+        side.add(me);
+        side.add(Box.createVerticalStrut(12));
         JButton help = wide(DeskApp.button("I need help on this PC", TEAL, new Color(0x06302C)), 46);
         help.addActionListener(e -> askForHelp());
         side.add(help);
@@ -560,7 +563,8 @@ final class DeskHome extends JFrame {
         int r = JOptionPane.showOptionDialog(this,
                 (acc != null ? "Signed in as " + acc.email : "Not signed in") + "\nName: " + name(),
                 "Settings", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null,
-                new Object[]{"Change my name", acc != null ? "Sign out" : "Sign in", "Server", "Close"}, "Close");
+                new Object[]{"Change my name", "Profile picture", acc != null ? "Sign out" : "Sign in", "Server",
+                        "Close"}, "Close");
         if (r == 0) {
             String n = JOptionPane.showInputDialog(this, "Your name:", name());
             if (n != null) {
@@ -568,6 +572,8 @@ final class DeskHome extends JFrame {
                 showHome();
             }
         } else if (r == 1) {
+            choosePicture();
+        } else if (r == 2) {
             if (acc != null) {
                 Thread t = new Thread(() -> {
                     acc.signOut();
@@ -584,12 +590,100 @@ final class DeskHome extends JFrame {
                 signUp = false;
                 showAuth();
             }
-        } else if (r == 2) {
+        } else if (r == 3) {
             String v = (String) JOptionPane.showInputDialog(this,
                     "Kindesk server (only change this if you run your own server):",
                     "Settings", JOptionPane.PLAIN_MESSAGE, null, null, DeskApp.savedServer());
             if (v != null) DeskApp.saveServer(v.trim().equals(Room.DEFAULT_SERVER) ? "" : v);
         }
+    }
+
+    // ------------------------------------------------------------------ profile picture (kept only on this computer)
+
+    private static java.io.File pictureFile() {
+        return new java.io.File(DeskApp.dataFolder(), "profile.png");
+    }
+
+    private static java.awt.image.BufferedImage picture() {
+        try {
+            java.io.File f = pictureFile();
+            return f.exists() ? javax.imageio.ImageIO.read(f) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void choosePicture() {
+        boolean has = pictureFile().exists();
+        int r = JOptionPane.showOptionDialog(this, "Your picture is shown only on this computer.", "Profile picture",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null,
+                has ? new Object[]{"Choose a picture", "Remove picture", "Close"} : new Object[]{"Choose a picture", "Close"},
+                "Choose a picture");
+        if (r == 0) {
+            javax.swing.JFileChooser fc = new javax.swing.JFileChooser();
+            fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Pictures", "jpg", "jpeg", "png", "gif",
+                    "bmp"));
+            if (fc.showOpenDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return;
+            try {
+                java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(fc.getSelectedFile());
+                if (src == null) throw new IOException("not a picture");
+                int side = Math.min(src.getWidth(), src.getHeight());
+                java.awt.image.BufferedImage sq = src.getSubimage((src.getWidth() - side) / 2,
+                        (src.getHeight() - side) / 2, side, side);
+                java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(256, 256,
+                        java.awt.image.BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = out.createGraphics();
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                g.drawImage(sq, 0, 0, 256, 256, null);
+                g.dispose();
+                javax.imageio.ImageIO.write(out, "png", pictureFile());
+            } catch (Exception e) {
+                JOptionPane.showMessageDialog(this, "Could not use that picture.");
+            }
+            showHome();
+        } else if (r == 1 && has) {
+            //noinspection ResultOfMethodCallIgnored
+            pictureFile().delete();
+            showHome();
+        }
+    }
+
+    private JComponent profileChip() {
+        java.awt.image.BufferedImage pic = picture();
+        String n = name().isEmpty() ? defaultName : name();
+        Round chip = new Round(PAPER, 16);
+        chip.setLayout(new BorderLayout(10, 0));
+        chip.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JComponent av = new JComponent() {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = smooth(g0);
+                Ellipse2D.Float c = new Ellipse2D.Float(0, 0, 38, 38);
+                if (pic != null) {
+                    g.setClip(c);
+                    g.drawImage(pic, 0, 0, 38, 38, null);
+                } else {
+                    g.setColor(VIOLET);
+                    g.fill(c);
+                    g.setColor(WHITE);
+                    g.setFont(DeskApp.font(Font.BOLD, 17));
+                    center(g, initial(n), 19, 25);
+                }
+                g.dispose();
+            }
+        };
+        av.setPreferredSize(new Dimension(38, 38));
+        chip.add(av, BorderLayout.WEST);
+        JPanel t = new JPanel(new GridLayout(2, 1));
+        t.setOpaque(false);
+        t.add(DeskApp.label(n, Font.BOLD, 14, INK));
+        Account acc = Account.load(DeskApp.dataFolder());
+        t.add(DeskApp.label(acc != null ? "Signed in" : "Profile", Font.PLAIN, 12, MUTED));
+        chip.add(t, BorderLayout.CENTER);
+        chip.setMaximumSize(new Dimension(Integer.MAX_VALUE, 60));
+        chip.setAlignmentX(0f);
+        clickable(chip, this::settings);
+        return chip;
     }
 
     // ------------------------------------------------------------------ building blocks
