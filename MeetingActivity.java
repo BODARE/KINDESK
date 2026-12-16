@@ -717,6 +717,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             showWaiting(s);
             return;
         }
+        if (isShareRoom(s) && focusId < 0) {
+            showShareRoom(s);
+            return;
+        }
         if (focusId >= 0 && s.person(focusId) != null) {
             showFocus(focusId);
             return;
@@ -849,6 +853,251 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         slp.topMargin = Ui.dp(this, 8);
         col.addView(strip, slp);
+    }
+
+    /** "Share screen" and "I need help" have their own room: one screen goes out, others watch. */
+    private static boolean isShareRoom(MeetingSession s) {
+        return "Sharing my screen".equals(s.mode) || "Getting help".equals(s.mode);
+    }
+
+    private void showShareRoom(MeetingSession s) {
+        boolean help = "Getting help".equals(s.mode);
+        root.removeAllViews();
+        root.setBackgroundColor(Ui.PAPER);
+        Ui.fitSystemBars(this, Ui.VIOLET);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        barHolder = null;
+        admitHolder = null;
+        countView = null;
+        captionView = null;
+        tileImages.clear();
+        tileOverlays.clear();
+        tileCameras.clear();
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.PAPER);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+
+        // Purple header with LIVE and the timer
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable hb = new GradientDrawable();
+        hb.setColor(Ui.VIOLET);
+        float hr = Ui.dp(this, 32);
+        hb.setCornerRadii(new float[]{0, 0, 0, 0, hr, hr, hr, hr});
+        head.setBackground(hb);
+        head.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 52));
+        LinearLayout live = new LinearLayout(this);
+        live.setGravity(Gravity.CENTER_VERTICAL);
+        TextView pill = Ui.text(this, s.sharing ? "\u25CF  " + Lang.t("LIVE") : Lang.t("Not sharing yet"), 12,
+                0xFFFFFFFF, true);
+        GradientDrawable pb = new GradientDrawable();
+        pb.setColor(s.sharing ? 0xFFE5484D : 0x33FFFFFF);
+        pb.setCornerRadius(Ui.dp(this, 12));
+        pill.setBackground(pb);
+        pill.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        live.addView(pill);
+        timerView = Ui.text(this, "00:00", 14, Ui.PALE, true);
+        timerView.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        live.addView(timerView);
+        head.addView(live);
+        head.addView(Ui.text(this, help ? Lang.t("Getting help") : Lang.t("Sharing your screen"), 26, 0xFFFFFFFF, true),
+                Ui.wide(this, 14));
+        head.addView(Ui.text(this, help
+                ? Lang.t("Your helper can see your screen. They can control it only after you tap Allow.")
+                : Lang.t("Anyone with this code can watch your screen. Only send it to people you trust."),
+                14, Ui.PALE, false), Ui.wide(this, 4));
+        page.addView(head);
+        startTimer(s);
+
+        // Code card
+        LinearLayout codeCard = Ui.box(this);
+        codeCard.setElevation(Ui.dp(this, 6));
+        codeCard.addView(Ui.text(this, Lang.t("Your code"), 13, Ui.MUTED, true));
+        TextView code = Ui.text(this, s.code, 30, Ui.INK, true);
+        code.setLetterSpacing(0.08f);
+        code.setTextIsSelectable(true);
+        codeCard.addView(code, Ui.wide(this, 4));
+        LinearLayout cb = new LinearLayout(this);
+        Button send = Ui.button(this, Lang.t("Send link"), true);
+        send.setOnClickListener(v -> shareInvite(s));
+        Button copy = Ui.button(this, Lang.t("Copy code"), false);
+        copy.setOnClickListener(v -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Kindesk code", s.code));
+            Toast.makeText(this, Lang.t("Code copied"), Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        c1.rightMargin = Ui.dp(this, 8);
+        cb.addView(send, c1);
+        cb.addView(copy, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        codeCard.addView(cb, Ui.wide(this, 14));
+        LinearLayout.LayoutParams ccl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        ccl.setMargins(Ui.dp(this, 18), -Ui.dp(this, 36), Ui.dp(this, 18), 0);
+        page.addView(codeCard, ccl);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), Ui.dp(this, 18), Ui.dp(this, 18));
+        page.addView(col);
+
+        // Someone is controlling this phone
+        if (s.controlledBy >= 0) {
+            LinearLayout ctl = new LinearLayout(this);
+            ctl.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(0xFFFFF4E5);
+            g.setCornerRadius(Ui.dp(this, 18));
+            g.setStroke(Ui.dp(this, 1), 0xFFF5C27A);
+            ctl.setBackground(g);
+            ctl.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+            ctl.addView(Ui.text(this, Lang.t("{name} is controlling this phone", s.controlledByName == null ? ""
+                    : s.controlledByName), 16, 0xFF6B3A06, true));
+            ctl.addView(Ui.text(this, Lang.t("Stop at any time. The red bar at the top of your screen does the same."),
+                    13, 0xFF6B3A06, false), Ui.wide(this, 2));
+            Button stopCtl = Ui.button(this, Lang.t("Stop control"), true);
+            GradientDrawable sb = new GradientDrawable();
+            sb.setColor(0xFFE5484D);
+            sb.setCornerRadius(Ui.dp(this, 16));
+            stopCtl.setBackground(sb);
+            stopCtl.setOnClickListener(v -> s.ownerStoppedControl());
+            ctl.addView(stopCtl, Ui.wide(this, 12));
+            col.addView(ctl, Ui.wide(this, 4));
+        }
+
+        // Who is watching
+        LinearLayout who = Ui.box(this);
+        int watching = 0;
+        for (Room.Person p : s.people) if (p.id != s.myId) watching++;
+        who.addView(Ui.text(this, Lang.t(help ? "Your helper" : "Who's watching") + (watching > 0 ? " (" + watching + ")" : ""),
+                17, Ui.INK, true));
+        if (watching == 0) {
+            who.addView(Ui.text(this, help ? Lang.t("Waiting for your helper to join with the code…")
+                    : Lang.t("Nobody yet. Send the code or the link to someone you trust."), 14, Ui.MUTED, false),
+                    Ui.wide(this, 6));
+        }
+        for (Room.Person p : s.people) {
+            if (p.id == s.myId) continue;
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            int[] colr = TILE_COLORS[Math.floorMod(p.id, TILE_COLORS.length)];
+            TextView av = Ui.centered(this, initial(p.name), 16, colr[1], true);
+            GradientDrawable ab = new GradientDrawable();
+            ab.setShape(GradientDrawable.OVAL);
+            ab.setColor(colr[0]);
+            av.setBackground(ab);
+            r.addView(av, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+            LinearLayout tx = new LinearLayout(this);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            tx.setPadding(Ui.dp(this, 12), 0, 0, 0);
+            tx.addView(Ui.text(this, p.name, 15, Ui.INK, true));
+            String kind = Room.KIND_WINDOWS.equals(p.kind) ? Lang.t("on a computer")
+                    : Room.KIND_WEB.equals(p.kind) ? Lang.t("in a browser") : Lang.t("on a phone");
+            boolean ctrl = p.id == s.controlledBy;
+            tx.addView(Ui.text(this, ctrl ? Lang.t("Controlling") : Lang.t("Watching") + " · " + kind, 12,
+                    ctrl ? 0xFFB85F06 : Ui.MUTED, ctrl));
+            r.addView(tx, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            r.addView(new Icon(this, p.micOn ? Icon.MIC : Icon.MIC_OFF, p.micOn ? Ui.VIOLET : 0xFF9C98B5),
+                    new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+            who.addView(r, Ui.wide(this, 12));
+        }
+        col.addView(who, Ui.wide(this, 12));
+
+        // Safety
+        LinearLayout safe = new LinearLayout(this);
+        safe.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable sg = new GradientDrawable();
+        sg.setColor(0xFFE8FAF8);
+        sg.setCornerRadius(Ui.dp(this, 18));
+        safe.setBackground(sg);
+        safe.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        safe.addView(new Icon(this, Icon.SHIELD, 0xFF0E7C6F), new LinearLayout.LayoutParams(Ui.dp(this, 24),
+                Ui.dp(this, 24)));
+        TextView st = Ui.text(this, Lang.t("Banking, UPI and password screens are hidden from viewers automatically."),
+                13, 0xFF2B5751, false);
+        st.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        safe.addView(st, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(safe, Ui.wide(this, 12));
+
+        scroll.addView(page);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Bottom: talk, chat, stop
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(0xFFFFFFFF);
+        bar.setElevation(Ui.dp(this, 10));
+        bar.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        bar.addView(lightControl(s.micOn ? Icon.MIC : Icon.MIC_OFF, s.micOn ? Ui.SOFT : 0xFFFFE1E2,
+                s.micOn ? Ui.VIOLET : 0xFFE5484D, Lang.t(s.micOn ? "Mute" : "Talk"), 0, v -> {
+                    toggleMic();
+                    showMeeting();
+                }));
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        gap.leftMargin = Ui.dp(this, 10);
+        bar.addView(lightControl(Icon.CHAT, Ui.SOFT, Ui.VIOLET, Lang.t("Chat"), s.unreadChat,
+                v -> openPanel(MeetingExtras.CHAT)), gap);
+        Button main;
+        if (s.sharing) {
+            main = Ui.button(this, Lang.t(help ? "End help" : "Stop sharing"), true);
+            GradientDrawable mb = new GradientDrawable();
+            mb.setColor(0xFFE5484D);
+            mb.setCornerRadius(Ui.dp(this, 18));
+            main.setBackground(mb);
+            main.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle(Lang.t(help ? "End help?" : "Stop sharing?"))
+                    .setMessage(Lang.t("Everyone watching will be disconnected."))
+                    .setPositiveButton(Lang.t(help ? "End help" : "Stop sharing"), (d, w) -> {
+                        s.ui = null;
+                        s.leave();
+                        focusId = -1;
+                        panel = null;
+                        finish();
+                    })
+                    .setNegativeButton(Lang.t("Cancel"), null)
+                    .show());
+        } else {
+            main = Ui.button(this, Lang.t("Start sharing"), true);
+            main.setOnClickListener(v -> toggleShare());
+        }
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, Ui.dp(this, 54), 1f);
+        ml.leftMargin = Ui.dp(this, 14);
+        bar.addView(main, ml);
+        root.addView(bar);
+        shownPeopleKey = peopleKey(s);
+    }
+
+    private View lightControl(int icon, int bg, int fg, String label, int badge, View.OnClickListener click) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        FrameLayout f = new FrameLayout(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(bg);
+        View circle = new View(this);
+        circle.setBackground(g);
+        f.addView(circle, new FrameLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46), Gravity.CENTER));
+        f.addView(new Icon(this, icon, fg), new FrameLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22),
+                Gravity.CENTER));
+        if (badge > 0) {
+            TextView b = Ui.centered(this, String.valueOf(Math.min(badge, 99)), 10, 0xFFFFFFFF, true);
+            GradientDrawable bb = new GradientDrawable();
+            bb.setShape(GradientDrawable.OVAL);
+            bb.setColor(0xFFE5484D);
+            b.setBackground(bb);
+            f.addView(b, new FrameLayout.LayoutParams(Ui.dp(this, 17), Ui.dp(this, 17), Gravity.TOP | Gravity.END));
+        }
+        c.addView(f, new LinearLayout.LayoutParams(Ui.dp(this, 50), Ui.dp(this, 48)));
+        c.addView(Ui.centered(this, label, 11, Ui.MUTED, false));
+        c.setClickable(true);
+        c.setContentDescription(label);
+        c.setOnClickListener(click);
+        return c;
     }
 
     /** Shown while the host has not let this person in yet (like a lobby). */
@@ -1430,6 +1679,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     private static String peopleKey(MeetingSession s) {
         StringBuilder sb = new StringBuilder();
+        sb.append(s.sharing).append(s.micOn).append(s.controlledBy).append(s.unreadChat > 0);
         sb.append(s.waiting).append(s.roomFlags).append(s.waitList.size()).append(s.speaking).append(s.myRoom).append('|');
         for (Room.Person p : s.people) {
             sb.append(p.id).append(p.sharing).append(p.micOn).append(p.cameraOn).append(p.host).append(p.cohost).append(p.hand).append(p.room)
