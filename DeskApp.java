@@ -150,7 +150,7 @@ public final class DeskApp {
             } else if ("join".equals(fMode) && fHost != null) {
                 startJoin(null, fName, fHost, fCode, fShare, fServer);
             } else {
-                new StartWindow(fName).setVisible(true);
+                new DeskHome(fName).setVisible(true);
             }
         });
     }

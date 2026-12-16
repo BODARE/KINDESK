@@ -1,0 +1,173 @@
+package app.kindesk;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.view.View;
+
+/** Simple line icons drawn in code, so the app needs no image files or libraries for them. */
+final class Icon extends View {
+
+    static final int VIDEO = 1;
+    static final int JOIN = 2;
+    static final int HELP = 3;
+    static final int VIEW = 4;
+    static final int SHARE = 5;
+    static final int CALENDAR = 6;
+    static final int SHIELD = 7;
+    static final int GLOBE = 8;
+    static final int HOME = 9;
+    static final int PEOPLE = 10;
+    static final int USER = 11;
+
+    private final int kind;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final RectF r = new RectF();
+
+    Icon(Context c, int kind, int color) {
+        super(c);
+        this.kind = kind;
+        paint.setColor(color);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        float s = Math.min(getWidth(), getHeight()) / 24f; // drawn on a 24 x 24 grid
+        float ox = (getWidth() - 24 * s) / 2f;
+        float oy = (getHeight() - 24 * s) / 2f;
+        c.save();
+        c.translate(ox, oy);
+        c.scale(s, s);
+        paint.setStrokeWidth(2f);
+        path.reset();
+        switch (kind) {
+            case VIDEO:
+                r.set(2, 6, 15, 18);
+                c.drawRoundRect(r, 2.5f, 2.5f, paint);
+                path.moveTo(15, 10.5f);
+                path.lineTo(22, 7);
+                path.lineTo(22, 17);
+                path.lineTo(15, 13.5f);
+                c.drawPath(path, paint);
+                break;
+            case JOIN:
+                path.moveTo(14, 3);
+                path.lineTo(19, 3);
+                path.quadTo(21, 3, 21, 5);
+                path.lineTo(21, 19);
+                path.quadTo(21, 21, 19, 21);
+                path.lineTo(14, 21);
+                path.moveTo(3, 12);
+                path.lineTo(15, 12);
+                path.moveTo(11, 8);
+                path.lineTo(15, 12);
+                path.lineTo(11, 16);
+                c.drawPath(path, paint);
+                break;
+            case HELP: // a phone with a heart
+                r.set(5, 2, 19, 22);
+                c.drawRoundRect(r, 3, 3, paint);
+                path.moveTo(12, 15.5f);
+                path.cubicTo(7.5f, 12.5f, 8.5f, 8, 10.5f, 8.5f);
+                path.cubicTo(11.3f, 8.7f, 12, 9.5f, 12, 10);
+                path.cubicTo(12, 9.5f, 12.7f, 8.7f, 13.5f, 8.5f);
+                path.cubicTo(15.5f, 8, 16.5f, 12.5f, 12, 15.5f);
+                c.drawPath(path, paint);
+                break;
+            case VIEW: // an eye
+                path.moveTo(2, 12);
+                path.quadTo(12, 2, 22, 12);
+                path.quadTo(12, 22, 2, 12);
+                c.drawPath(path, paint);
+                c.drawCircle(12, 12, 3, paint);
+                break;
+            case SHARE: // a screen with an arrow going up
+                r.set(2, 3, 22, 16);
+                c.drawRoundRect(r, 2, 2, paint);
+                path.moveTo(8, 21);
+                path.lineTo(16, 21);
+                path.moveTo(12, 16);
+                path.lineTo(12, 21);
+                path.moveTo(12, 13);
+                path.lineTo(12, 6.5f);
+                path.moveTo(9, 9.5f);
+                path.lineTo(12, 6.5f);
+                path.lineTo(15, 9.5f);
+                c.drawPath(path, paint);
+                break;
+            case CALENDAR:
+                r.set(3, 5, 21, 21);
+                c.drawRoundRect(r, 2.5f, 2.5f, paint);
+                path.moveTo(3, 10);
+                path.lineTo(21, 10);
+                path.moveTo(8, 3);
+                path.lineTo(8, 7);
+                path.moveTo(16, 3);
+                path.lineTo(16, 7);
+                c.drawPath(path, paint);
+                break;
+            case SHIELD:
+                path.moveTo(12, 2.5f);
+                path.lineTo(20, 5.5f);
+                path.lineTo(20, 11);
+                path.cubicTo(20, 16, 16.5f, 19.5f, 12, 21.5f);
+                path.cubicTo(7.5f, 19.5f, 4, 16, 4, 11);
+                path.lineTo(4, 5.5f);
+                path.close();
+                path.moveTo(8.5f, 12);
+                path.lineTo(11, 14.5f);
+                path.lineTo(15.5f, 9.5f);
+                c.drawPath(path, paint);
+                break;
+            case GLOBE:
+                c.drawCircle(12, 12, 9.5f, paint);
+                path.moveTo(2.5f, 12);
+                path.lineTo(21.5f, 12);
+                path.moveTo(12, 2.5f);
+                path.quadTo(5, 12, 12, 21.5f);
+                path.moveTo(12, 2.5f);
+                path.quadTo(19, 12, 12, 21.5f);
+                c.drawPath(path, paint);
+                break;
+            case HOME:
+                path.moveTo(3, 11);
+                path.lineTo(12, 4);
+                path.lineTo(21, 11);
+                path.lineTo(21, 20);
+                path.lineTo(15, 20);
+                path.lineTo(15, 14);
+                path.lineTo(9, 14);
+                path.lineTo(9, 20);
+                path.lineTo(3, 20);
+                path.close();
+                c.drawPath(path, paint);
+                break;
+            case PEOPLE:
+                c.drawCircle(9, 8, 3.5f, paint);
+                c.drawCircle(17, 9, 2.5f, paint);
+                path.moveTo(2.5f, 20);
+                path.cubicTo(3.3f, 16, 6, 14, 9, 14);
+                path.cubicTo(12, 14, 14.7f, 16, 15.5f, 20);
+                path.moveTo(15, 14.5f);
+                path.cubicTo(18, 14.5f, 20.5f, 16, 21.5f, 19.5f);
+                c.drawPath(path, paint);
+                break;
+            case USER:
+                c.drawCircle(12, 8, 4, paint);
+                path.moveTo(4, 21);
+                path.cubicTo(5, 16.5f, 8.5f, 14.5f, 12, 14.5f);
+                path.cubicTo(15.5f, 14.5f, 19, 16.5f, 20, 21);
+                c.drawPath(path, paint);
+                break;
+            default:
+                break;
+        }
+        c.restore();
+    }
+}

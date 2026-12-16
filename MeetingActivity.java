@@ -143,6 +143,16 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     static final String EXTRA_VIEW_PHONE = "view_phone";
     private boolean pendingShareScreen;
     private boolean pendingViewPhone;
+    /** From the family circle: get help from (or help) one saved person, using the code you both keep. */
+    static final String EXTRA_HELP_CODE = "help_code";
+    static final String EXTRA_HELP_WITH = "help_with";
+    static final String EXTRA_VIEW_CODE = "view_code";
+    /** "New meeting" on the home screen: start one straight away and offer the invite. */
+    static final String EXTRA_NEW_MEETING = "new_meeting";
+    private String pendingHelpCode;
+    private String pendingHelpWith;
+    private String pendingViewCode;
+    private boolean pendingNew;
     /** After joining to watch a phone: open its screen big as soon as it appears. */
     private boolean autoFocusShared;
 
@@ -175,7 +185,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         }
         // Another home-screen module was tapped while a session is running: do not just
         // show the old screen again, ask to leave it so the new module can start.
-        if (pendingGetHelp || pendingShareScreen || pendingViewPhone) {
+        if (pendingGetHelp || pendingShareScreen || pendingViewPhone || pendingViewCode != null || pendingNew) {
             MeetingSession s = MeetingSession.current;
             s.ui = this;
             new AlertDialog.Builder(this)
@@ -192,6 +202,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                         pendingGetHelp = false;
                         pendingShareScreen = false;
                         pendingViewPhone = false;
+                        pendingViewCode = null;
+                        pendingNew = false;
+                        pendingHelpCode = null;
                         showMeeting();
                     })
                     .setCancelable(false)
@@ -220,6 +233,23 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         if (intent.getBooleanExtra(EXTRA_GET_HELP, false)) {
             pendingGetHelp = true;
             intent.removeExtra(EXTRA_GET_HELP);
+        }
+        String helpCode = intent.getStringExtra(EXTRA_HELP_CODE);
+        if (helpCode != null) {
+            pendingGetHelp = true;
+            pendingHelpCode = Room.findCode(helpCode);
+            pendingHelpWith = intent.getStringExtra(EXTRA_HELP_WITH);
+            intent.removeExtra(EXTRA_HELP_CODE);
+            intent.removeExtra(EXTRA_HELP_WITH);
+        }
+        String viewCode = intent.getStringExtra(EXTRA_VIEW_CODE);
+        if (viewCode != null) {
+            pendingViewCode = viewCode;
+            intent.removeExtra(EXTRA_VIEW_CODE);
+        }
+        if (intent.getBooleanExtra(EXTRA_NEW_MEETING, false)) {
+            pendingNew = true;
+            intent.removeExtra(EXTRA_NEW_MEETING);
         }
         String after = intent.getStringExtra(EXTRA_AFTER_CONTROL);
         if (after != null) {
@@ -355,7 +385,30 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         // "Get help" or "Share my screen" from the home screen (no name typed yet: the phone's model is used).
         if (pendingGetHelp) {
             pendingGetHelp = false;
-            startGetHelp(nameOrPhone());
+            String hc = pendingHelpCode;
+            String hw = pendingHelpWith;
+            pendingHelpCode = null;
+            pendingHelpWith = null;
+            startGetHelp(nameOrPhone(), hc, hw);
+            return;
+        }
+        if (pendingViewCode != null) {
+            String vc = pendingViewCode;
+            pendingViewCode = null;
+            autoFocusShared = true;
+            joinFrom(nameOrPhone(), vc);
+            return;
+        }
+        if (pendingNew) {
+            pendingNew = false;
+            try {
+                MeetingSession s = MeetingSession.host(this, nameOrPhone(), savedServer());
+                s.ui = this;
+                showMeeting();
+                shareInvite(s);
+            } catch (IOException e) {
+                Toast.makeText(this, "Could not start a meeting on this phone.", Toast.LENGTH_LONG).show();
+            }
             return;
         }
         if (pendingShareScreen) {
@@ -449,6 +502,11 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     /** Starts sharing this phone with a helper. The helper can control it only after Allow. */
     private void startGetHelp(String name) {
+        startGetHelp(name, null, null);
+    }
+
+    /** Shares this phone for help. With a circle code, the saved person can join without being told a code. */
+    private void startGetHelp(String name, String circleCode, String helper) {
         if (MeetingSession.current != null) {
             showMeeting();
             return;
@@ -458,11 +516,27 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             return;
         }
         try {
-            MeetingSession s = MeetingSession.host(this, name, savedServer(), null);
+            MeetingSession s = MeetingSession.host(this, name, savedServer(), circleCode);
             s.mode = "Getting help";
             s.ui = this;
             showMeeting();
             toggleShare(); // Android asks once: "Start now"
+            if (circleCode != null && helper != null) {
+                new AlertDialog.Builder(this)
+                        .setTitle(Lang.t("Waiting for {name}", helper))
+                        .setMessage(Lang.t("{name} opens Kindesk, taps you in their circle and taps Help. "
+                                + "When they ask to control your phone, you tap Allow.", helper))
+                        .setPositiveButton(Lang.t("OK"), null)
+                        .setNeutralButton(Lang.t("Send a reminder"), (d, w) -> {
+                            Intent send = new Intent(Intent.ACTION_SEND);
+                            send.setType("text/plain");
+                            send.putExtra(Intent.EXTRA_TEXT, name + ": I need help with my phone. Open Kindesk, tap "
+                                    + name + " in your circle and tap Help.");
+                            startActivity(Intent.createChooser(send, Lang.t("Send a reminder")));
+                        })
+                        .show();
+                return;
+            }
             new AlertDialog.Builder(this)
                     .setTitle(Lang.t("Read this code to your helper"))
                     .setMessage(s.code + "\n\n" + Lang.t("They open Kindesk, tap Join and type it. When they ask to control your "

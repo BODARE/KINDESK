@@ -39,6 +39,8 @@ public class PlannerActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         planner = Planner.open(folder());
+        String wanted = getIntent().getStringExtra("tab");
+        if ("account".equals(wanted) || "history".equals(wanted)) tab = wanted;
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.PAPER);
