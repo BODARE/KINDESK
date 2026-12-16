@@ -69,6 +69,41 @@ final class Lang {
     static {
 
         // Design E: welcome, home, circle, profile
+        put("Meeting", "मीटिंग", "मीटिंग");
+        put("Invite people", "लोगों को बुलाएँ", "लोकांना बोलवा");
+        put("People", "लोग", "लोक");
+        put("Webinar", "वेबिनार", "वेबिनार");
+        put("Notes on", "नोट्स चालू", "नोट्स सुरू");
+        put("Waiting room on", "वेटिंग रूम चालू", "वेटिंग रूम सुरू");
+        put("Main room", "मुख्य रूम", "मुख्य रूम");
+        put("Breakout room", "ब्रेकआउट रूम", "ब्रेकआउट रूम");
+        put("{name} wants to join", "{name} जुड़ना चाहते हैं", "{name} सामील होऊ इच्छितात");
+        put("Waiting", "इंतज़ार में", "प्रतीक्षेत");
+        put("In the waiting room", "वेटिंग रूम में", "वेटिंग रूममध्ये");
+        put("Deny", "मना करें", "नाकारा");
+        put("Admit", "अंदर लें", "आत घ्या");
+        put("Admit all", "सबको अंदर लें", "सर्वांना आत घ्या");
+        put("Asking to join…", "जुड़ने की अनुमति माँग रहे हैं…", "सामील होण्याची परवानगी मागत आहे…");
+        put("You'll join the meeting when the host lets you in.", "होस्ट के अंदर लेने पर आप मीटिंग में आ जाएँगे।", "होस्टने आत घेतल्यावर तुम्ही मीटिंगमध्ये याल.");
+        put("Cancel", "रद्द करें", "रद्द करा");
+        put("You", "आप", "तुम्ही");
+        put("Host", "होस्ट", "होस्ट");
+        put("Presenting", "प्रस्तुत कर रहे", "सादर करत आहे");
+        put("Mute", "म्यूट", "म्यूट");
+        put("Unmute", "अनम्यूट", "अनम्यूट");
+        put("Stop video", "वीडियो बंद", "व्हिडिओ बंद");
+        put("Start video", "वीडियो चालू", "व्हिडिओ सुरू");
+        put("Stop share", "शेयर बंद", "शेअर बंद");
+        put("Share", "शेयर", "शेअर");
+        put("Lower", "हाथ नीचे", "हात खाली");
+        put("Raise", "हाथ उठाएँ", "हात वर");
+        put("Chat", "चैट", "चॅट");
+        put("More", "और", "अधिक");
+        put("End", "समाप्त", "संपवा");
+        put("Leave", "छोड़ें", "बाहेर पडा");
+        put("Connecting…", "जुड़ रहे हैं…", "जोडत आहे…");
+        put("person", "व्यक्ति", "व्यक्ती");
+        put("people", "लोग", "लोक");
         put("Start a meeting", "मीटिंग शुरू करें", "मीटिंग सुरू करा");
         put("Up to 300 people. You get a link to send on WhatsApp.", "300 लोगों तक। WhatsApp पर भेजने के लिए लिंक मिलेगा।", "300 जणांपर्यंत. WhatsApp वर पाठवण्यासाठी लिंक मिळेल.");
         put("Join a meeting", "मीटिंग से जुड़ें", "मीटिंगमध्ये सामील व्हा");

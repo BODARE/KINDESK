@@ -99,6 +99,8 @@ final class MeetingSession implements RoomClient.Listener {
     volatile Set<Integer> speaking = java.util.Collections.emptySet();
     volatile java.util.List<Room.Waiting> waitList = java.util.Collections.emptyList();
     volatile boolean waiting;
+    /** When this person entered the meeting (for the timer on screen). */
+    final long startedAt = System.currentTimeMillis();
     volatile boolean handUp;
     volatile Room.Poll poll;
     final Set<Integer> votedPolls = ConcurrentHashMap.newKeySet();
@@ -127,8 +129,15 @@ final class MeetingSession implements RoomClient.Listener {
 
     /** Hosts with a fixed code (a scheduled meeting), or a new code when {@code fixedCode} is null. */
     static MeetingSession host(Context c, String name, String server, String fixedCode) throws IOException {
+        return host(c, name, server, fixedCode, false);
+    }
+
+    /** A real meeting (not remote help) starts with the waiting room on, like Zoom and Google Meet. */
+    static MeetingSession host(Context c, String name, String server, String fixedCode, boolean waitingRoom)
+            throws IOException {
         String code = fixedCode != null ? fixedCode : SecureChannel.newCode();
         RoomHub hub = new RoomHub(code);
+        if (waitingRoom) hub.startWithWaitingRoom();
         hub.start(Room.PORT);
         MeetingSession s = new MeetingSession(c, name, "127.0.0.1", null, code, hub);
         if (server != null && !server.trim().isEmpty()) s.openToInternet(server.trim());

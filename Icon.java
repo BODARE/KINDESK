@@ -21,6 +21,14 @@ final class Icon extends View {
     static final int HOME = 9;
     static final int PEOPLE = 10;
     static final int USER = 11;
+    static final int MIC = 12;
+    static final int MIC_OFF = 13;
+    static final int CAM_OFF = 14;
+    static final int HAND = 15;
+    static final int MORE = 16;
+    static final int END_CALL = 17;
+    static final int CHAT = 18;
+    static final int LINK = 19;
 
     private final int kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -164,6 +172,88 @@ final class Icon extends View {
                 path.cubicTo(5, 16.5f, 8.5f, 14.5f, 12, 14.5f);
                 path.cubicTo(15.5f, 14.5f, 19, 16.5f, 20, 21);
                 c.drawPath(path, paint);
+                break;
+            case MIC:
+            case MIC_OFF:
+                r.set(9, 2, 15, 14);
+                c.drawRoundRect(r, 3, 3, paint);
+                path.moveTo(5.5f, 11);
+                path.cubicTo(5.5f, 15, 8.5f, 17.5f, 12, 17.5f);
+                path.cubicTo(15.5f, 17.5f, 18.5f, 15, 18.5f, 11);
+                path.moveTo(12, 17.5f);
+                path.lineTo(12, 21.5f);
+                if (kind == MIC_OFF) {
+                    path.moveTo(3, 3);
+                    path.lineTo(21, 21);
+                }
+                c.drawPath(path, paint);
+                break;
+            case CAM_OFF:
+                r.set(2, 6, 15, 18);
+                c.drawRoundRect(r, 2.5f, 2.5f, paint);
+                path.moveTo(15, 10.5f);
+                path.lineTo(22, 7);
+                path.lineTo(22, 17);
+                path.lineTo(15, 13.5f);
+                path.moveTo(2, 2);
+                path.lineTo(22, 22);
+                c.drawPath(path, paint);
+                break;
+            case HAND:
+                path.moveTo(7, 12);
+                path.lineTo(7, 6);
+                path.moveTo(10, 11);
+                path.lineTo(10, 3.5f);
+                path.moveTo(13, 11);
+                path.lineTo(13, 4);
+                path.moveTo(16, 12);
+                path.lineTo(16, 6.5f);
+                path.moveTo(7, 12);
+                path.cubicTo(7, 18, 9, 21.5f, 12.5f, 21.5f);
+                path.cubicTo(16, 21.5f, 18.5f, 19, 19.5f, 15);
+                path.lineTo(20.5f, 11);
+                path.moveTo(16, 12);
+                path.lineTo(16, 14);
+                c.drawPath(path, paint);
+                break;
+            case MORE:
+                paint.setStyle(Paint.Style.FILL);
+                c.drawCircle(5, 12, 2, paint);
+                c.drawCircle(12, 12, 2, paint);
+                c.drawCircle(19, 12, 2, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                break;
+            case END_CALL:
+                path.moveTo(2.5f, 14.5f);
+                path.cubicTo(7.5f, 9.5f, 16.5f, 9.5f, 21.5f, 14.5f);
+                path.lineTo(19, 17);
+                path.lineTo(16, 15.2f);
+                path.lineTo(16, 12.8f);
+                path.cubicTo(13.4f, 12, 10.6f, 12, 8, 12.8f);
+                path.lineTo(8, 15.2f);
+                path.lineTo(5, 17);
+                path.close();
+                c.drawPath(path, paint);
+                break;
+            case CHAT:
+                path.moveTo(4, 5);
+                path.lineTo(20, 5);
+                path.lineTo(20, 16);
+                path.lineTo(10, 16);
+                path.lineTo(5, 20);
+                path.lineTo(5, 16);
+                path.lineTo(4, 16);
+                path.close();
+                c.drawPath(path, paint);
+                break;
+            case LINK:
+                path.moveTo(10, 14);
+                path.lineTo(14, 10);
+                c.drawPath(path, paint);
+                r.set(3, 11, 12, 20);
+                c.drawRoundRect(r, 4.5f, 4.5f, paint);
+                r.set(12, 4, 21, 13);
+                c.drawRoundRect(r, 4.5f, 4.5f, paint);
                 break;
             default:
                 break;

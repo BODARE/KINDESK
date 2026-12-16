@@ -68,6 +68,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     MeetingExtras.BoardView boardView;
     int boardColor;
     private Button moreButton;
+    private LinearLayout barHolder;
+    private LinearLayout admitHolder;
+    private TextView timerView;
     private TextView captionView;
     private final Runnable captionFade = this::renderCaptions;
 
@@ -360,7 +363,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         create.setOnClickListener(v -> {
             saveName(name.getText().toString());
             try {
-                MeetingSession s = MeetingSession.host(this, name.getText().toString(), savedServer());
+                MeetingSession s = MeetingSession.host(this, name.getText().toString(), savedServer(), null, true);
                 s.ui = this;
                 showMeeting();
                 shareInvite(s); // offer to send the link right away
@@ -423,7 +426,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         if (pendingNew) {
             pendingNew = false;
             try {
-                MeetingSession s = MeetingSession.host(this, nameOrPhone(), savedServer());
+                MeetingSession s = MeetingSession.host(this, nameOrPhone(), savedServer(), null, true);
                 s.ui = this;
                 showMeeting();
                 shareInvite(s);
@@ -645,7 +648,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             return;
         }
         try {
-            MeetingSession s = MeetingSession.host(this, name, savedServer(), code);
+            MeetingSession s = MeetingSession.host(this, name, savedServer(), code, true);
             s.ui = this;
             showMeeting();
         } catch (IOException e) {
@@ -726,31 +729,13 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         int pad = Ui.dp(this, 12);
 
-        // Header
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setPadding(pad, pad, pad, pad / 2);
-        TextView title = Ui.text(this, s.mode.isEmpty() ? "Kindesk meeting" : s.mode, 20, Ui.PAPER, true);
-        header.addView(title);
-        countView = Ui.text(this, "", 13, 0xFFC9C5E8, false);
-        header.addView(countView);
-        if (s.recording() || s.roomCount() > 0 || s.webinar() || s.notesBeingTaken()) {
-            String state = (s.recording() ? "\u25CF REC   " : "")
-                    + (s.webinar() ? "WEBINAR   " : "")
-                    + (s.notesBeingTaken() ? "NOTES   " : "")
-                    + (s.roomCount() > 0 ? (s.myRoom == 0 ? "Main room" : "Breakout room " + s.myRoom) : "");
-            header.addView(Ui.text(this, state.trim(), 13, s.recording() ? 0xFFFF6B6B : Ui.TEAL, true));
-        }
-        if (s.isHost) {
-            TextView info = Ui.text(this, "Code: " + s.code + "\n" + Room.inviteLink(savedServer(), s.code)
-                    + (s.internetStatus.isEmpty() ? "" : "\n" + s.internetStatus), 14, Ui.TEAL, true);
-            info.setTextIsSelectable(true);
-            header.addView(info, Ui.wide(this, 6));
-            Button share = Ui.button(this, "Share meeting link", true);
-            share.setOnClickListener(v -> shareInvite(s));
-            header.addView(share, Ui.wide(this, 8));
-        }
-        root.addView(header);
+        // Top bar: title, timer, people count, invite link and participants
+        root.addView(topBar(s));
+        admitHolder = new LinearLayout(this);
+        admitHolder.setOrientation(LinearLayout.VERTICAL);
+        root.addView(admitHolder);
+        renderAdmit(s);
+        startTimer(s);
 
         // Grid of everyone (the dashboard)
         ScrollView scroll = new ScrollView(this);
@@ -866,31 +851,213 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         col.addView(strip, slp);
     }
 
-    /** Shown while the host has not let this person in yet. */
+    /** Shown while the host has not let this person in yet (like a lobby). */
     private void showWaiting(MeetingSession s) {
         root.removeAllViews();
         root.setBackgroundColor(Ui.INK);
         LinearLayout col = Ui.column(this);
         col.setBackgroundColor(Ui.INK);
         col.setGravity(Gravity.CENTER);
-        col.addView(Ui.centered(this, "Please wait", 26, Ui.PAPER, true));
-        col.addView(Ui.centered(this, "The host will let you into the meeting soon.", 16, 0xFFC9C5E8, false),
-                Ui.wide(this, 10));
-        Button leave = Ui.button(this, "Leave", false);
+        TextView av = Ui.centered(this, initial(s.myName), 34, 0xFF3B1E00, true);
+        GradientDrawable ab = new GradientDrawable();
+        ab.setShape(GradientDrawable.OVAL);
+        ab.setColor(0xFFFFB36B);
+        av.setBackground(ab);
+        col.addView(av, new LinearLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 96)));
+        col.addView(Ui.centered(this, Lang.t("Asking to join…"), 24, Ui.PAPER, true), Ui.wide(this, 22));
+        col.addView(Ui.centered(this, Lang.t("You'll join the meeting when the host lets you in."), 15, 0xFFC9C5E8,
+                false), Ui.wide(this, 8));
+        android.widget.ProgressBar spin = new android.widget.ProgressBar(this);
+        col.addView(spin, Ui.wide(this, 22));
+        Button leave = Ui.button(this, Lang.t("Cancel"), false);
         leave.setOnClickListener(v -> {
             s.ui = null;
             s.leave();
             showSetup();
         });
-        col.addView(leave, Ui.wide(this, 28));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Ui.dp(this, 200), LinearLayout.LayoutParams.WRAP_CONTENT);
+        llp.topMargin = Ui.dp(this, 28);
+        col.addView(leave, llp);
         root.addView(col, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+    }
+
+    private static String initial(String name) {
+        String n = name == null ? "" : name.trim();
+        return n.isEmpty() ? "?" : n.substring(0, n.offsetByCodePoints(0, 1)).toUpperCase();
+    }
+
+    private static final int[][] TILE_COLORS = {
+            {0xFFFFB36B, 0xFF3B1E00}, {0xFF7FE7DC, 0xFF053A35}, {0xFFFFE08A, 0xFF3A2C00},
+            {0xFFB9C8FF, 0xFF0E2266}, {0xFFFFB3C7, 0xFF4A0B1E}, {0xFFC6F0A0, 0xFF1F3A05},
+    };
+
+    /** The bar at the top of a meeting. */
+    private View topBar(MeetingSession s) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 14);
+        wrap.setPadding(pad + Ui.dp(this, 2), pad, pad, Ui.dp(this, 8));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        String title = s.mode.isEmpty() ? Lang.t("Meeting") : Lang.t(s.mode);
+        TextView tv = Ui.text(this, title, 18, Ui.PAPER, true);
+        t.addView(tv);
+        LinearLayout sub = new LinearLayout(this);
+        sub.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lock = Ui.text(this, "\u25CF", 10, Ui.TEAL, false);
+        sub.addView(lock);
+        timerView = Ui.text(this, "00:00", 13, 0xFFC9C5E8, false);
+        timerView.setPadding(Ui.dp(this, 6), 0, 0, 0);
+        sub.addView(timerView);
+        countView = Ui.text(this, "", 13, 0xFFC9C5E8, false);
+        countView.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        sub.addView(countView);
+        t.addView(sub);
+        bar.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(roundIcon(Icon.LINK, 0, v -> shareInvite(s), Lang.t("Invite people")));
+        int waitingN = s.amMod() ? s.waitList.size() : 0;
+        View ppl = roundIcon(Icon.PEOPLE, waitingN, v -> openPanel(MeetingExtras.PEOPLE), Lang.t("People"));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        plp.leftMargin = Ui.dp(this, 8);
+        bar.addView(ppl, plp);
+        wrap.addView(bar);
+
+        List<String> chips = new java.util.ArrayList<>();
+        if (s.recording()) chips.add("\u25CF REC");
+        if (s.webinar()) chips.add(Lang.t("Webinar"));
+        if (s.notesBeingTaken()) chips.add(Lang.t("Notes on"));
+        if (s.flag(Room.F_WAITING_ROOM) && s.amMod()) chips.add(Lang.t("Waiting room on"));
+        if (s.roomCount() > 0) chips.add(s.myRoom == 0 ? Lang.t("Main room") : Lang.t("Breakout room") + " " + s.myRoom);
+        if (s.isHost && !s.internetStatus.isEmpty()) chips.add(s.internetStatus);
+        if (!chips.isEmpty()) {
+            LinearLayout cr = new LinearLayout(this);
+            for (String c : chips) {
+                TextView ch = Ui.text(this, c, 12, c.startsWith("\u25CF") ? 0xFFFF8080 : 0xFFC9C5E8, true);
+                GradientDrawable g = new GradientDrawable();
+                g.setColor(0xFF221D4A);
+                g.setCornerRadius(Ui.dp(this, 10));
+                ch.setBackground(g);
+                ch.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+                ch.setMaxLines(1);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                clp.rightMargin = Ui.dp(this, 6);
+                cr.addView(ch, clp);
+            }
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(cr);
+            wrap.addView(hs, Ui.wide(this, 8));
+        }
+        return wrap;
+    }
+
+    private View roundIcon(int kind, int badge, View.OnClickListener click, String desc) {
+        FrameLayout f = new FrameLayout(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0xFF2A2458);
+        View circle = new View(this);
+        circle.setBackground(g);
+        f.addView(circle, new FrameLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42), Gravity.CENTER));
+        f.addView(new Icon(this, kind, Ui.PAPER), new FrameLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20),
+                Gravity.CENTER));
+        if (badge > 0) {
+            TextView b = Ui.centered(this, String.valueOf(badge), 11, 0xFFFFFFFF, true);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(0xFFE5484D);
+            b.setBackground(bg);
+            f.addView(b, new FrameLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18), Gravity.TOP | Gravity.END));
+        }
+        f.setContentDescription(desc);
+        f.setClickable(true);
+        f.setOnClickListener(click);
+        f.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
+        return f;
+    }
+
+    /** Host and co-hosts: a card for each person asking to join, with Admit and Deny (like Meet and Zoom). */
+    private void renderAdmit(MeetingSession s) {
+        if (admitHolder == null) return;
+        admitHolder.removeAllViews();
+        if (!s.amMod() || s.waitList.isEmpty()) return;
+        List<Room.Waiting> list = s.waitList;
+        Room.Waiting w = list.get(list.size() - 1);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFFFFFF);
+        g.setCornerRadius(Ui.dp(this, 18));
+        card.setBackground(g);
+        card.setElevation(Ui.dp(this, 6));
+        int p = Ui.dp(this, 14);
+        card.setPadding(p, p, p, p);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView av = Ui.centered(this, initial(w.name), 16, 0xFF3B1E00, true);
+        GradientDrawable ab = new GradientDrawable();
+        ab.setShape(GradientDrawable.OVAL);
+        ab.setColor(0xFFFFB36B);
+        av.setBackground(ab);
+        top.addView(av, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(Ui.dp(this, 12), 0, 0, 0);
+        tx.addView(Ui.text(this, Lang.t("{name} wants to join", w.name), 16, Ui.INK, true));
+        tx.addView(Ui.text(this, list.size() > 1 ? Lang.t("Waiting") + ": " + list.size()
+                : Lang.t("In the waiting room"), 13, Ui.MUTED, false));
+        top.addView(tx, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(top);
+        LinearLayout btns = new LinearLayout(this);
+        Button deny = Ui.button(this, Lang.t("Deny"), false);
+        deny.setOnClickListener(v -> s.host(Room.HC_DENY, w.id, true));
+        Button admit = Ui.button(this, Lang.t("Admit"), true);
+        admit.setOnClickListener(v -> s.host(Room.HC_ADMIT, w.id, true));
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        l1.rightMargin = Ui.dp(this, 8);
+        btns.addView(deny, l1);
+        btns.addView(admit, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (list.size() > 1) {
+            Button all = Ui.button(this, Lang.t("Admit all"), true);
+            all.setOnClickListener(v -> s.host(Room.HC_ADMIT_ALL, -1, true));
+            LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            l3.leftMargin = Ui.dp(this, 8);
+            btns.addView(all, l3);
+        }
+        card.addView(btns, Ui.wide(this, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 6));
+        admitHolder.addView(card, lp);
+    }
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            MeetingSession s = MeetingSession.current;
+            if (s == null || timerView == null || !timerView.isAttachedToWindow()) return;
+            long sec = (System.currentTimeMillis() - s.startedAt) / 1000;
+            timerView.setText(sec >= 3600 ? String.format(java.util.Locale.ROOT, "%d:%02d:%02d", sec / 3600,
+                    sec / 60 % 60, sec % 60) : String.format(java.util.Locale.ROOT, "%02d:%02d", sec / 60, sec % 60));
+            timerView.postDelayed(this, 1000);
+        }
+    };
+
+    private void startTimer(MeetingSession s) {
+        if (timerView == null) return;
+        timerView.removeCallbacks(tick);
+        timerView.post(tick);
     }
 
     private FrameLayout tile(MeetingSession s, Room.Person p, boolean big) {
         FrameLayout tile = new FrameLayout(this);
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(Ui.dp(this, 16));
-        bg.setColor(0xFF1D1942);
+        bg.setCornerRadius(Ui.dp(this, 18));
+        bg.setColor(0xFF221D4A);
         if (s.controlling.contains(p.id)) bg.setStroke(Ui.dp(this, 3), Ui.VIOLET);
         else if (s.speaking.contains(p.id)) bg.setStroke(Ui.dp(this, 3), Ui.TEAL); // active speaker
         tile.setBackground(bg);
@@ -923,58 +1090,136 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         else tileCameras.put(p.id, pip);
 
         if (b == null) {
-            TextView initials = Ui.text(this, p.sharing ? "Loading screen…"
-                    : p.name + (p.id == s.myId ? " (you)" : "") + "\nNot sharing", 14, 0xFFC9C5E8, false);
-            initials.setGravity(Gravity.CENTER);
-            tile.addView(initials, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            int[] col = TILE_COLORS[Math.floorMod(p.id, TILE_COLORS.length)];
+            TextView initials = Ui.centered(this, p.sharing ? "…" : initial(p.name), big ? 44 : 30, col[1], true);
+            GradientDrawable ib = new GradientDrawable();
+            ib.setShape(GradientDrawable.OVAL);
+            ib.setColor(col[0]);
+            initials.setBackground(ib);
+            int sz = Ui.dp(this, big ? 120 : 76);
+            tile.addView(initials, new FrameLayout.LayoutParams(sz, sz, Gravity.CENTER));
             if (big) focusOverlay = initials;
             else tileOverlays.put(p.id, initials);
         }
 
-        String label = (p.hand ? "\u270B " : "") + p.name + (p.id == s.myId ? " (you)" : "")
-                + (p.role().isEmpty() ? "" : " · " + p.role())
-                + (Room.KIND_WINDOWS.equals(p.kind) ? " · PC" : " · Phone")
-                + (p.micOn ? " · Mic on" : "")
-                + (p.cameraOn ? " · Camera" : "")
-                + (p.sharing ? " · LIVE" : "");
+        // Name chip: mic state, name, host and hand
+        LinearLayout chip = new LinearLayout(this);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable cb = new GradientDrawable();
+        cb.setColor(0xB3000000);
+        cb.setCornerRadius(Ui.dp(this, 10));
+        chip.setBackground(cb);
+        int np = Ui.dp(this, 7);
+        chip.setPadding(np, np / 2, np + Ui.dp(this, 2), np / 2);
+        chip.addView(new Icon(this, p.micOn ? Icon.MIC : Icon.MIC_OFF, p.micOn ? 0xFFFFFFFF : 0xFFFF6B6B),
+                new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
+        String label = p.name + (p.id == s.myId ? " (" + Lang.t("You") + ")" : "")
+                + (p.host ? " · " + Lang.t("Host") : p.role().isEmpty() ? "" : " · " + p.role())
+                + (p.sharing ? " · " + Lang.t("Presenting") : "");
         TextView name = Ui.text(this, label, 12, Ui.PAPER, true);
-        name.setBackgroundColor(0xCC14112E);
-        int np = Ui.dp(this, 6);
-        name.setPadding(np, np / 2, np, np / 2);
+        name.setMaxLines(1);
+        name.setPadding(Ui.dp(this, 5), 0, 0, 0);
+        chip.addView(name);
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.START);
         nlp.leftMargin = np;
         nlp.bottomMargin = np;
-        tile.addView(name, nlp);
+        nlp.rightMargin = np;
+        tile.addView(chip, nlp);
+        if (p.hand) {
+            FrameLayout hb = new FrameLayout(this);
+            GradientDrawable hg = new GradientDrawable();
+            hg.setShape(GradientDrawable.OVAL);
+            hg.setColor(0xFFFFD166);
+            hb.setBackground(hg);
+            hb.addView(new Icon(this, Icon.HAND, 0xFF3A2C00), new FrameLayout.LayoutParams(Ui.dp(this, 18),
+                    Ui.dp(this, 18), Gravity.CENTER));
+            FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32),
+                    Gravity.TOP | Gravity.START);
+            hlp.leftMargin = np;
+            hlp.topMargin = np;
+            tile.addView(hb, hlp);
+        }
 
         if (!big) tile.setOnClickListener(v -> showFocus(p.id));
         return tile;
     }
 
     private LinearLayout bottomBar(MeetingSession s) {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        int pad = Ui.dp(this, 10);
-        bar.setPadding(pad, pad, pad, pad);
-        micButton = Ui.button(this, Lang.t(s.micOn ? "Mic on" : "Mic off"), s.micOn);
-        micButton.setOnClickListener(v -> toggleMic());
-        shareButton = Ui.button(this, Lang.t(s.sharing ? "Stop share" : "Share"), !s.sharing);
-        shareButton.setOnClickListener(v -> toggleShare());
-        cameraButton = Ui.button(this, Lang.t(s.cameraOn ? "Cam on" : "Camera"), !s.cameraOn);
-        cameraButton.setOnClickListener(v -> toggleCamera());
-        Button leave = Ui.button(this, Lang.t(s.isHost ? "End" : "Leave"), false);
-        leave.setTextColor(0xFFD93A3A);
-        leave.setOnClickListener(v -> confirmLeave());
-        moreButton = Ui.button(this, moreLabel(s), false);
-        moreButton.setOnClickListener(v -> MeetingExtras.showMore(this, s));
-        bar.addView(micButton, weighted(0));
-        bar.addView(cameraButton, weighted(4));
-        bar.addView(shareButton, weighted(4));
-        bar.addView(moreButton, weighted(4));
-        bar.addView(leave, weighted(4));
-        return bar;
+        barHolder = new LinearLayout(this);
+        barHolder.setOrientation(LinearLayout.HORIZONTAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFF0F0C24);
+        float r = Ui.dp(this, 24);
+        g.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        barHolder.setBackground(g);
+        int pad = Ui.dp(this, 8);
+        barHolder.setPadding(pad, Ui.dp(this, 12), pad, Ui.dp(this, 10));
+        fillBar(s);
+        return barHolder;
+    }
+
+    private void fillBar(MeetingSession s) {
+        if (barHolder == null) return;
+        barHolder.removeAllViews();
+        int red = 0xFFE5484D;
+        int dark = 0xFF2A2458;
+        barHolder.addView(control(s.micOn ? Icon.MIC : Icon.MIC_OFF, s.micOn ? dark : red,
+                Lang.t(s.micOn ? "Mute" : "Unmute"), 0, v -> toggleMic()), ctlLp());
+        barHolder.addView(control(s.cameraOn ? Icon.VIDEO : Icon.CAM_OFF, s.cameraOn ? dark : red,
+                Lang.t(s.cameraOn ? "Stop video" : "Start video"), 0, v -> toggleCamera()), ctlLp());
+        barHolder.addView(control(Icon.SHARE, s.sharing ? Ui.VIOLET : dark,
+                Lang.t(s.sharing ? "Stop share" : "Share"), 0, v -> toggleShare()), ctlLp());
+        barHolder.addView(control(Icon.HAND, s.handUp ? 0xFFFFD166 : dark, Lang.t(s.handUp ? "Lower" : "Raise"), 0,
+                v -> {
+                    s.setHand(!s.handUp);
+                    fillBar(s);
+                }), ctlLp());
+        barHolder.addView(control(Icon.CHAT, dark, Lang.t("Chat"), s.unreadChat,
+                v -> openPanel(MeetingExtras.CHAT)), ctlLp());
+        barHolder.addView(control(Icon.MORE, dark, Lang.t("More"), 0,
+                v -> MeetingExtras.showMore(this, s)), ctlLp());
+        barHolder.addView(control(Icon.END_CALL, red, Lang.t(s.isHost ? "End" : "Leave"), 0, v -> confirmLeave()),
+                ctlLp());
+    }
+
+    private LinearLayout.LayoutParams ctlLp() {
+        return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+    }
+
+    /** One round control with a small label under it. */
+    private View control(int icon, int bg, String label, int badge, View.OnClickListener click) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        FrameLayout f = new FrameLayout(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(bg);
+        View circle = new View(this);
+        circle.setBackground(g);
+        f.addView(circle, new FrameLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44), Gravity.CENTER));
+        int fg = bg == 0xFFFFD166 ? 0xFF3A2C00 : 0xFFFFFFFF;
+        f.addView(new Icon(this, icon, fg), new FrameLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22),
+                Gravity.CENTER));
+        if (badge > 0) {
+            TextView b = Ui.centered(this, String.valueOf(Math.min(badge, 99)), 10, 0xFFFFFFFF, true);
+            GradientDrawable bb = new GradientDrawable();
+            bb.setShape(GradientDrawable.OVAL);
+            bb.setColor(0xFFE5484D);
+            b.setBackground(bb);
+            f.addView(b, new FrameLayout.LayoutParams(Ui.dp(this, 17), Ui.dp(this, 17), Gravity.TOP | Gravity.END));
+        }
+        c.addView(f, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 46)));
+        TextView t = Ui.centered(this, label, 10, 0xFFC9C5E8, false);
+        t.setMaxLines(1);
+        t.setPadding(0, Ui.dp(this, 3), 0, 0);
+        c.addView(t);
+        c.setClickable(true);
+        c.setContentDescription(label);
+        c.setOnClickListener(click);
+        return c;
     }
 
     private LinearLayout.LayoutParams weighted(int leftMarginDp) {
@@ -1175,7 +1420,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             countView.setText(n + (n == 1 ? " speaker · " : " speakers · ") + s.attendeeCount + " watching");
             return;
         }
-        countView.setText(n == 0 ? "Connecting…" : n == 1 ? "1 person in the room" : n + " people in the room");
+        countView.setText(n == 0 ? "· " + Lang.t("Connecting…") : "· " + n + " " + Lang.t(n == 1 ? "person" : "people"));
     }
 
     private static String moreLabel(MeetingSession s) {
@@ -1283,9 +1528,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     }
 
     private void refreshButtons(MeetingSession s) {
-        if (micButton != null) micButton.setText(Lang.t(s.micOn ? "Mic on" : "Mic off"));
-        if (shareButton != null) shareButton.setText(Lang.t(s.sharing ? "Stop share" : "Share"));
-        if (cameraButton != null) cameraButton.setText(Lang.t(s.cameraOn ? "Cam on" : "Camera"));
+        fillBar(s);
     }
 
     private void confirmLeave() {
@@ -1413,7 +1656,8 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             } else if (MeetingExtras.PEOPLE.equals(panel)) {
                 MeetingExtras.showPeople(this, s);
             }
-            if (moreButton != null) moreButton.setText(moreLabel(s));
+            fillBar(s);
+            renderAdmit(s);
             Room.Poll p = s.poll;
             if (p != null && p.open && p.id != lastPollShown && !s.votedPolls.contains(p.id)) {
                 lastPollShown = p.id;

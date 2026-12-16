@@ -176,6 +176,7 @@ public final class DeskApp {
         RoomHub hub;
         try {
             hub = new RoomHub(code);
+            if (!shareNow) hub.startWithWaitingRoom(); // meetings: the host admits each person
             hub.start(Room.PORT);
         } catch (Exception e) {
             JOptionPane.showMessageDialog(from,
