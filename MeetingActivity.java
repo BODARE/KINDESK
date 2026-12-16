@@ -524,6 +524,20 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     // ------------------------------------------------------------------ remote help: being helped
 
+    /** A help request waiting for the one-time remote-help switch: {name, circle code, helper}. */
+    private String[] afterSetup;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        RelayLink.warmUp(savedServer());
+        String[] a = afterSetup;
+        if (a != null && MeetingSession.current == null && RemoteControlService.isOn(this)) {
+            afterSetup = null;
+            startGetHelp(a[0], a[1], a[2]);
+        }
+    }
+
     /** Starts sharing this phone with a helper. The helper can control it only after Allow. */
     private void startGetHelp(String name) {
         startGetHelp(name, null, null);
@@ -536,9 +550,12 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             return;
         }
         if (!RemoteControlService.isOn(this)) {
+            // Carry on by itself when the person comes back from Settings with the switch on.
+            afterSetup = new String[] {name, circleCode, helper};
             needControlSetup(null);
             return;
         }
+        afterSetup = null;
         try {
             MeetingSession s = MeetingSession.host(this, name, savedServer(), circleCode);
             s.mode = "Getting help";

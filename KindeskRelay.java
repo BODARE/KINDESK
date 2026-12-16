@@ -32,6 +32,7 @@ public final class KindeskRelay {
 
     static final int MAX_MEMBERS_PER_ROOM = 1000;
     static final int MAX_ROOMS = 500;
+    static final String REPLACED = "This code was opened again on another phone or computer.";
 
     private final Map<String, RelayRoom> rooms = new ConcurrentHashMap<>();
     private final AtomicLong bytesOut = new AtomicLong();
@@ -292,15 +293,15 @@ public final class KindeskRelay {
         RelayRoom room = new RelayRoom(roomId, c);
         RelayRoom existing = rooms.putIfAbsent(roomId, room);
         if (existing != null) {
-            if (existing.host.open) {
+            // The same phone coming back (new network, app reopened) or a dropped connection that the server
+            // has not noticed yet. Only someone with the code can make this room number, so the newest wins.
+            if (!rooms.replace(roomId, existing, room)) {
                 refuse(c, "A meeting with this code is already running.");
                 return;
             }
-            rooms.remove(roomId, existing);
-            if (rooms.putIfAbsent(roomId, room) != null) {
-                refuse(c, "A meeting with this code is already running.");
-                return;
-            }
+            existing.host.send(RelayLink.frame(RelayLink.ERROR, 0,
+                    REPLACED.getBytes(StandardCharsets.UTF_8)));
+            closeLater(existing.host);
         }
         c.room = room;
         admin.meetingStarted();

@@ -284,19 +284,20 @@ final class RoomClient {
 
     /**
      * Joins through the internet server. If the host's phone is still connecting (common right after it
-     * starts, or while a free server wakes up), tries again for up to 45 seconds instead of failing.
+     * starts, while a free server wakes up, or while a family member is still opening Kindesk), tries again
+     * for up to three minutes instead of failing. A full meeting or a busy server is reported at once.
      */
     private RelayLink joinWithRetry(String server, String code) throws IOException {
-        long until = System.currentTimeMillis() + 45_000;
+        long until = System.currentTimeMillis() + 180_000;
         while (true) {
             try {
                 return RelayLink.join(server, code);
             } catch (IOException e) {
                 String m = e.getMessage();
-                boolean notYet = m != null && m.startsWith("No meeting is running");
-                if (!notYet || closedByMe || System.currentTimeMillis() > until) throw e;
+                boolean final_ = m != null && (m.contains("full") || m.contains("busy") || m.contains("No internet server"));
+                if (final_ || closedByMe || System.currentTimeMillis() > until) throw e;
                 try {
-                    Thread.sleep(3000);
+                    Thread.sleep(2500);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     throw e;

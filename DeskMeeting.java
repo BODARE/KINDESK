@@ -474,26 +474,25 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
     /** Lets people on other networks join with just the code. Runs in the background. */
     private void openToInternet() {
         internetLabel.setText("Connecting to the Kindesk server…");
-        Thread t = new Thread(() -> {
-            try {
-                hub.openToInternet(server, reason -> SwingUtilities.invokeLater(() -> {
-                    if (leaving) return;
-                    internetLabel.setText("Not connected to the Kindesk server");
-                    showToast("Connection to the Kindesk server stopped: " + reason);
-                }));
+        hub.keepOpenToInternet(server, new RoomHub.RelayStatus() {
+            @Override
+            public void onRelayClosed(String reason) {
                 SwingUtilities.invokeLater(() -> {
+                    if (leaving) return;
+                    internetLabel.setText("Reconnecting to the Kindesk server…");
+                    internetLabel.setForeground(java.awt.Color.GRAY);
+                });
+            }
+
+            @Override
+            public void onRelayReady() {
+                SwingUtilities.invokeLater(() -> {
+                    if (leaving) return;
                     internetLabel.setText("Ready · anyone with the link or code can join");
                     internetLabel.setForeground(DeskApp.TEAL);
                 });
-            } catch (Exception e) {
-                SwingUtilities.invokeLater(() -> {
-                    internetLabel.setText("Not connected to the Kindesk server");
-                    showToast("Could not reach the Kindesk server. Check the internet connection. " + e.getMessage());
-                });
             }
-        }, "kindesk-open-internet");
-        t.setDaemon(true);
-        t.start();
+        });
     }
 
     // ------------------------------------------------------------------ buttons

@@ -150,6 +150,7 @@ public final class DeskApp {
             } else if ("join".equals(fMode) && fHost != null) {
                 startJoin(null, fName, fHost, fCode, fShare, fServer);
             } else {
+                RelayLink.warmUp(savedServer());
                 new DeskHome(fName).setVisible(true);
             }
         });

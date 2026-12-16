@@ -73,6 +73,42 @@ final class RelayLink {
     }
 
     /** A one-way room number made from the code. The server sees this, never the code. */
+    private static volatile long lastWarm;
+
+    /**
+     * Wakes a sleeping free server in the background (it can take up to a minute), so that by the time
+     * someone taps Help or Join it is already awake. At most once every four minutes.
+     */
+    static void warmUp(String server) {
+        long now = System.currentTimeMillis();
+        if (server == null || server.trim().isEmpty() || now - lastWarm < 240_000) return;
+        lastWarm = now;
+        Thread t = new Thread(() -> {
+            java.net.HttpURLConnection c = null;
+            try {
+                java.net.URI u = java.net.URI.create(WebSocket.normalizeUrl(server.trim()));
+                String scheme = "wss".equalsIgnoreCase(u.getScheme()) ? "https" : "http";
+                String port = u.getPort() > 0 ? ":" + u.getPort() : "";
+                c = (java.net.HttpURLConnection) new java.net.URL(scheme + "://" + u.getHost() + port + "/").openConnection();
+                c.setConnectTimeout(30_000);
+                c.setReadTimeout(80_000);
+                c.setRequestMethod("GET");
+                try (InputStream in = c.getInputStream()) {
+                    byte[] b = new byte[512];
+                    while (in.read(b) > 0) {
+                        // Read the short answer and finish.
+                    }
+                }
+            } catch (Exception e) {
+                lastWarm = 0; // try again next time
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }, "kindesk-warm-up");
+        t.setDaemon(true);
+        t.start();
+    }
+
     static String roomIdFor(String code) throws IOException {
         try {
             PBEKeySpec spec = new PBEKeySpec(SecureChannel.normalize(code).toCharArray(),

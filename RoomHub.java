@@ -43,6 +43,10 @@ final class RoomHub implements RelayLink.HostListener {
 
     interface RelayStatus {
         void onRelayClosed(String reason);
+
+        /** Connected (again) to the internet server: people can join. */
+        default void onRelayReady() {
+        }
     }
 
     private final String code;
@@ -121,6 +125,46 @@ final class RoomHub implements RelayLink.HostListener {
         relay = RelayLink.host(server, code, this);
     }
 
+    /**
+     * Like {@link #openToInternet} but never gives up while this room is running: if the server is asleep,
+     * the phone changes network, or the connection drops, it connects again by itself. Does not block.
+     */
+    void keepOpenToInternet(String server, RelayStatus status) {
+        relayStatus = status;
+        Thread t = new Thread(() -> {
+            long wait = 2_000;
+            while (running) {
+                try {
+                    RelayLink r = RelayLink.host(server, code, this);
+                    if (!running) {
+                        r.close();
+                        return;
+                    }
+                    lastRelayReason = null;
+                    relay = r;
+                    wait = 2_000;
+                    status.onRelayReady();
+                    while (running && r.isOpen()) Thread.sleep(1_000);
+                    String why = lastRelayReason;
+                    if (why != null && why.startsWith("This code was opened again")) return; // the newer one stays
+                } catch (InterruptedException e) {
+                    return;
+                } catch (IOException | RuntimeException e) {
+                    if (running) status.onRelayClosed(e.getMessage() == null ? "No internet" : e.getMessage());
+                }
+                if (!running) return;
+                try {
+                    Thread.sleep(wait);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                wait = Math.min(wait * 2, 15_000);
+            }
+        }, "kindesk-room-internet");
+        t.setDaemon(true);
+        t.start();
+    }
+
     boolean isOpenToInternet() {
         RelayLink r = relay;
         return r != null && r.isOpen();
@@ -182,8 +226,11 @@ final class RoomHub implements RelayLink.HostListener {
         if (q != null) q.offer(new byte[0]); // ends that member's stream
     }
 
+    private volatile String lastRelayReason;
+
     @Override
     public void onRelayClosed(String reason) {
+        lastRelayReason = reason;
         for (BlockingQueue<byte[]> q : relayInboxes.values()) q.offer(new byte[0]);
         relayInboxes.clear();
         RelayStatus s = relayStatus;
