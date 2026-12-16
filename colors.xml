@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="kindesk_violet">#6B2BE0</color>
+    <color name="kindesk_ink">#14112E</color>
+    <color name="kindesk_paper">#F7F6FB</color>
+
+    <!-- Design E: purple buttons, fields and switches everywhere, including dialogs. -->
+    <style name="KindeskTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#6B2BE0</item>
+        <item name="android:colorPrimaryDark">#5A22C4</item>
+        <item name="android:colorAccent">#6B2BE0</item>
+        <item name="android:colorControlActivated">#6B2BE0</item>
+        <item name="android:windowBackground">@color/kindesk_paper</item>
+        <item name="android:textColorPrimary">#14112E</item>
+    </style>
 </resources>
