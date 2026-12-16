@@ -330,20 +330,32 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     private void showSetup() {
         root.removeAllViews();
         root.setBackgroundColor(Ui.PAPER);
+        Ui.fitSystemBars(this, Ui.VIOLET);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.PAPER);
-        LinearLayout col = Ui.column(this);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.addView(Ui.header(this, Lang.t("Meetings"), Lang.t("Works on mobile data or any Wi-Fi. "
+                + "Just share the link or the code.")));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(this, 18);
+        col.setPadding(p, p, p, p);
+        page.addView(col);
 
-        col.addView(Ui.text(this, Lang.t("Kindesk Meetings"), 28, Ui.INK, true));
-        col.addView(Ui.text(this, Lang.t("Works on mobile data or any Wi-Fi. No address needed: "
-                + "just share the link or the code."), 15, Ui.MUTED, false), Ui.wide(this, 6));
-
-        col.addView(Ui.text(this, Lang.t("YOUR NAME"), 13, Ui.VIOLET, true), Ui.wide(this, 22));
-        EditText name = Ui.input(this, Lang.t("Your name"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        LinearLayout nameBox = Ui.box(this);
+        nameBox.addView(Ui.text(this, Lang.t("Your name"), 13, Ui.MUTED, true));
+        EditText name = Ui.boxed(Ui.input(this, Lang.t("Your name"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS));
         name.setText(savedName());
-        col.addView(name, Ui.wide(this, 4));
+        nameBox.addView(name, Ui.wide(this, 8));
+        col.addView(nameBox);
 
+        LinearLayout startBox = Ui.box(this);
+        startBox.addView(Ui.text(this, Lang.t("Start a meeting"), 18, Ui.INK, true));
+        startBox.addView(Ui.text(this, Lang.t("Up to 300 people. You get a link to send on WhatsApp."), 13,
+                Ui.MUTED, false), Ui.wide(this, 2));
         Button create = Ui.button(this, Lang.t("Create meeting"), true);
         create.setOnClickListener(v -> {
             saveName(name.getText().toString());
@@ -356,30 +368,39 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 Toast.makeText(this, "Could not start a meeting on this phone.", Toast.LENGTH_LONG).show();
             }
         });
-        col.addView(create, Ui.wide(this, 18));
+        startBox.addView(create, Ui.wide(this, 14));
+        col.addView(startBox, Ui.wide(this, 12));
 
-        col.addView(Ui.text(this, Lang.t("JOIN A MEETING"), 13, Ui.VIOLET, true), Ui.wide(this, 28));
-        EditText code = Ui.input(this, Lang.t("Paste the link or type the code"),
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        LinearLayout joinBox = Ui.box(this);
+        joinBox.addView(Ui.text(this, Lang.t("Join a meeting"), 18, Ui.INK, true));
+        EditText code = Ui.boxed(Ui.input(this, Lang.t("Paste the link or type the code"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
         if (pendingCode != null) code.setText(pendingCode);
-        col.addView(code, Ui.wide(this, 4));
+        joinBox.addView(code, Ui.wide(this, 10));
         Button join = Ui.button(this, Lang.t("Join meeting"), false);
         join.setOnClickListener(v -> joinFrom(name.getText().toString(), code.getText().toString()));
-        col.addView(join, Ui.wide(this, 12));
+        joinBox.addView(join, Ui.wide(this, 10));
+        col.addView(joinBox, Ui.wide(this, 12));
 
-        TextView note = Ui.text(this, "Private by design: screens, cameras and voices are locked with the meeting "
-                + "code. The Kindesk server only passes along locked data and never sees the code. "
-                + "Screens, voices and chat are never saved.", 13, Ui.MUTED, false);
-        note.setBackground(Ui.card(this));
-        int p = Ui.dp(this, 14);
-        note.setPadding(p, p, p, p);
-        col.addView(note, Ui.wide(this, 28));
+        LinearLayout safe = new LinearLayout(this);
+        safe.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable sb = new android.graphics.drawable.GradientDrawable();
+        sb.setColor(0xFFE8FAF8);
+        sb.setCornerRadius(Ui.dp(this, 18));
+        safe.setBackground(sb);
+        safe.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+        safe.addView(Ui.text(this, Lang.t("Private by design"), 15, 0xFF0B5F55, true));
+        safe.addView(Ui.text(this, "Screens, cameras and voices are locked with the meeting code. The Kindesk "
+                + "server only passes along locked data and never sees the code. Nothing is saved.", 13,
+                0xFF2B5751, false), Ui.wide(this, 2));
+        col.addView(safe, Ui.wide(this, 16));
 
-        Button settings = Ui.button(this, Lang.t("Settings"), false);
+        TextView settings = Ui.centered(this, Lang.t("Settings"), 14, Ui.VIOLET, true);
+        settings.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 8));
         settings.setOnClickListener(v -> showSettings());
-        col.addView(settings, Ui.wide(this, 16));
+        col.addView(settings, Ui.wide(this, 4));
 
-        scroll.addView(col);
+        scroll.addView(page);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // "Get help" or "Share my screen" from the home screen (no name typed yet: the phone's model is used).
@@ -684,6 +705,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             showSetup();
             return;
         }
+        Ui.fitSystemBars(this, Ui.INK);
         if (panel != null) {
             openPanel(panel);
             return;

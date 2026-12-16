@@ -69,6 +69,17 @@ final class Lang {
     static {
 
         // Design E: welcome, home, circle, profile
+        put("Start a meeting", "मीटिंग शुरू करें", "मीटिंग सुरू करा");
+        put("Up to 300 people. You get a link to send on WhatsApp.", "300 लोगों तक। WhatsApp पर भेजने के लिए लिंक मिलेगा।", "300 जणांपर्यंत. WhatsApp वर पाठवण्यासाठी लिंक मिळेल.");
+        put("Join a meeting", "मीटिंग से जुड़ें", "मीटिंगमध्ये सामील व्हा");
+        put("Private by design", "शुरू से निजी", "सुरुवातीपासून खाजगी");
+        put("Settings", "सेटिंग्स", "सेटिंग्ज");
+        put("History", "इतिहास", "इतिहास");
+        put("Account", "खाता", "खाते");
+        put("Meetings, reminders, history and your account", "मीटिंग, रिमाइंडर, इतिहास और आपका खाता", "मीटिंग, आठवण, इतिहास आणि तुमचे खाते");
+        put("Works on mobile data or any Wi-Fi. Just share the link or the code.", "मोबाइल डेटा या किसी भी Wi-Fi पर चलता है। बस लिंक या कोड भेजें।", "मोबाइल डेटा किंवा कोणत्याही Wi-Fi वर चालते. फक्त लिंक किंवा कोड पाठवा.");
+        put("Create meeting", "मीटिंग बनाएँ", "मीटिंग तयार करा");
+        put("Paste the link or type the code", "लिंक पेस्ट करें या कोड लिखें", "लिंक पेस्ट करा किंवा कोड लिहा");
         put("Be there for your people,", "अपने लोगों के साथ रहें,", "आपल्या माणसांसोबत राहा,");
         put("from anywhere.", "कहीं से भी।", "कुठूनही.");
         put("Help family on their phone, call, or meet with a link. Free.", "परिवार की फ़ोन पर मदद करें, कॉल करें या लिंक से मिलें। मुफ़्त।", "कुटुंबीयांना फोनवर मदत करा, कॉल करा किंवा लिंकने भेटा. मोफत.");

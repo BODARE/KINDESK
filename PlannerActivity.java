@@ -45,7 +45,7 @@ public class PlannerActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.PAPER);
         setContentView(root);
-        Ui.fitSystemBars(this, Ui.PAPER);
+        Ui.fitSystemBars(this, Ui.VIOLET);
         show();
         Account.syncSoon(folder(), planner, status -> runOnUiThread(this::show));
     }
@@ -72,13 +72,15 @@ public class PlannerActivity extends Activity {
         root.removeAllViews();
         int pad = Ui.dp(this, 16);
 
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setPadding(pad, pad, pad, Ui.dp(this, 8));
-        tabs.addView(tabButton("Schedule", "schedule"), weight());
-        tabs.addView(tabButton("History", "history"), weight());
-        tabs.addView(tabButton("Account", "account"), weight());
-        root.addView(tabs);
+        root.addView(Ui.header(this, Lang.t("Schedule"), Lang.t("Meetings, reminders, history and your account")));
+        LinearLayout tabs = Ui.segments(this);
+        tabs.addView(tabButton(Lang.t("Schedule"), "schedule"), segWeight());
+        tabs.addView(tabButton(Lang.t("History"), "history"), segWeight());
+        tabs.addView(tabButton(Lang.t("Account"), "account"), segWeight());
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.setMargins(pad, pad, pad, Ui.dp(this, 4));
+        root.addView(tabs, tlp);
 
         ScrollView scroll = new ScrollView(this);
         body = Ui.column(this);
@@ -90,13 +92,17 @@ public class PlannerActivity extends Activity {
         else showSchedule();
     }
 
-    private Button tabButton(String label, String name) {
-        Button b = Ui.button(this, label, name.equals(tab));
+    private View tabButton(String label, String name) {
+        TextView b = Ui.segment(this, label, name.equals(tab));
         b.setOnClickListener(v -> {
             tab = name;
             show();
         });
         return b;
+    }
+
+    private LinearLayout.LayoutParams segWeight() {
+        return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
     }
 
     private LinearLayout.LayoutParams weight() {
@@ -406,11 +412,11 @@ public class PlannerActivity extends Activity {
         } else {
             body.addView(Ui.text(this, "Optional. Sign in to keep your scheduled meetings and history the same "
                     + "on your phone and your computer.", 15, Ui.MUTED, false), Ui.wide(this, 4));
-            EditText email = Ui.input(this, "Email", InputType.TYPE_CLASS_TEXT
-                    | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            EditText email = Ui.boxed(Ui.input(this, "Email", InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS));
             body.addView(email, Ui.wide(this, 16));
-            EditText pw = Ui.input(this, "Password (at least 8 characters)", InputType.TYPE_CLASS_TEXT
-                    | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            EditText pw = Ui.boxed(Ui.input(this, "Password (at least 8 characters)", InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_PASSWORD));
             body.addView(pw, Ui.wide(this, 8));
             Button in = Ui.button(this, "Sign in", true);
             in.setOnClickListener(v -> background(() -> {

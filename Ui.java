@@ -100,6 +100,8 @@ final class Ui {
         b.setAllCaps(false);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         b.setTextColor(primary ? PAPER : VIOLET);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setStateListAnimator(null);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(c, 16));
         bg.setColor(primary ? VIOLET : SOFT);
@@ -123,9 +125,92 @@ final class Ui {
     static GradientDrawable card(Context c) {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(c, 20));
-        bg.setColor(0xFFFDFCFF);
+        bg.setColor(0xFFFFFFFF);
         bg.setStroke(dp(c, 1), 0xFFE4E1F2);
         return bg;
+    }
+
+    static final int LINE = 0xFFE4E1F2;
+    static final int PALE = 0xFFE2D6FB;
+
+    /**
+     * Design E page header: purple, rounded at the bottom, with a back button, a title and a short line under it.
+     */
+    static LinearLayout header(android.app.Activity a, String title, String subtitle) {
+        LinearLayout h = new LinearLayout(a);
+        h.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(VIOLET);
+        float r = dp(a, 32);
+        bg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        h.setBackground(bg);
+        h.setPadding(dp(a, 16), dp(a, 12), dp(a, 20), dp(a, 22));
+        TextView back = centered(a, "←", 20, 0xFFFFFFFF, true);
+        GradientDrawable bb = new GradientDrawable();
+        bb.setShape(GradientDrawable.OVAL);
+        bb.setColor(0x26FFFFFF);
+        back.setBackground(bb);
+        back.setContentDescription("Back");
+        back.setOnClickListener(v -> a.finish());
+        h.addView(back, new LinearLayout.LayoutParams(dp(a, 40), dp(a, 40)));
+        TextView t = text(a, title, 26, 0xFFFFFFFF, true);
+        h.addView(t, wide(a, 12));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            h.addView(text(a, subtitle, 14, PALE, false), wide(a, 2));
+        }
+        return h;
+    }
+
+    /** A white rounded card with a thin border. */
+    static LinearLayout box(Context c) {
+        LinearLayout b = new LinearLayout(c);
+        b.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFFFFFF);
+        g.setCornerRadius(dp(c, 20));
+        g.setStroke(dp(c, 1), LINE);
+        b.setBackground(g);
+        int p = dp(c, 16);
+        b.setPadding(p, p, p, p);
+        return b;
+    }
+
+    /** Gives a text field the design E look (white, rounded, thin border) for use on a page. */
+    static EditText boxed(EditText e) {
+        Context c = e.getContext();
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFAF9FE);
+        g.setCornerRadius(dp(c, 14));
+        g.setStroke(dp(c, 1), LINE);
+        e.setBackground(g);
+        e.setHintTextColor(0xFF9C98B5);
+        e.setPadding(dp(c, 14), dp(c, 13), dp(c, 14), dp(c, 13));
+        return e;
+    }
+
+    /** One part of a two- or three-part switch (Schedule | History | Account). */
+    static TextView segment(Context c, String label, boolean on) {
+        TextView t = centered(c, label, 15, on ? VIOLET : MUTED, on);
+        t.setPadding(dp(c, 8), dp(c, 10), dp(c, 8), dp(c, 10));
+        if (on) {
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(0xFFFFFFFF);
+            g.setCornerRadius(dp(c, 11));
+            t.setBackground(g);
+            t.setElevation(dp(c, 1));
+        }
+        return t;
+    }
+
+    static LinearLayout segments(Context c) {
+        LinearLayout s = new LinearLayout(c);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(SOFT);
+        g.setCornerRadius(dp(c, 14));
+        s.setBackground(g);
+        int p = dp(c, 4);
+        s.setPadding(p, p, p, p);
+        return s;
     }
 
     static LinearLayout.LayoutParams wide(Context c, int topMarginDp) {
