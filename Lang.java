@@ -69,6 +69,36 @@ final class Lang {
     static {
 
         // Design E: welcome, home, circle, profile
+        put("LIVE", "लाइव", "लाइव्ह");
+        put("Not sharing yet", "अभी शेयर नहीं", "अजून शेअर नाही");
+        put("Getting help", "मदद ली जा रही है", "मदत घेत आहे");
+        put("Sharing your screen", "आपकी स्क्रीन शेयर हो रही है", "तुमची स्क्रीन शेअर होत आहे");
+        put("Your helper can see your screen. They can control it only after you tap Allow.", "आपके मददगार आपकी स्क्रीन देख सकते हैं। Allow दबाने के बाद ही वे इसे चला सकते हैं।", "तुमचे मदतनीस तुमची स्क्रीन पाहू शकतात. Allow दाबल्यानंतरच ते ती चालवू शकतात.");
+        put("Anyone with this code can watch your screen. Only send it to people you trust.", "इस कोड वाला कोई भी आपकी स्क्रीन देख सकता है। केवल भरोसेमंद लोगों को भेजें।", "हा कोड असलेले कोणीही तुमची स्क्रीन पाहू शकते. फक्त विश्वासू लोकांना पाठवा.");
+        put("Your code", "आपका कोड", "तुमचा कोड");
+        put("Send link", "लिंक भेजें", "लिंक पाठवा");
+        put("Copy code", "कोड कॉपी करें", "कोड कॉपी करा");
+        put("Code copied", "कोड कॉपी हो गया", "कोड कॉपी झाला");
+        put("{name} is controlling this phone", "{name} यह फ़ोन चला रहे हैं", "{name} हा फोन चालवत आहेत");
+        put("Stop at any time. The red bar at the top of your screen does the same.", "कभी भी रोकें। स्क्रीन के ऊपर की लाल पट्टी भी यही करती है।", "कधीही थांबवा. स्क्रीनवरील लाल पट्टीही हेच करते.");
+        put("Stop control", "कंट्रोल रोकें", "नियंत्रण थांबवा");
+        put("Your helper", "आपके मददगार", "तुमचे मदतनीस");
+        put("Who's watching", "कौन देख रहा है", "कोण पाहत आहे");
+        put("Waiting for your helper to join with the code…", "मददगार के कोड से जुड़ने का इंतज़ार…", "मदतनीस कोडने येण्याची वाट पाहत आहे…");
+        put("Nobody yet. Send the code or the link to someone you trust.", "अभी कोई नहीं। कोड या लिंक किसी भरोसेमंद को भेजें।", "अजून कोणी नाही. कोड किंवा लिंक विश्वासू व्यक्तीला पाठवा.");
+        put("on a computer", "कंप्यूटर पर", "कॉम्प्युटरवर");
+        put("in a browser", "ब्राउज़र में", "ब्राउझरमध्ये");
+        put("on a phone", "फ़ोन पर", "फोनवर");
+        put("Controlling", "चला रहे हैं", "चालवत आहेत");
+        put("Watching", "देख रहे हैं", "पाहत आहेत");
+        put("Banking, UPI and password screens are hidden from viewers automatically.", "बैंकिंग, UPI और पासवर्ड स्क्रीन देखने वालों से अपने आप छिपी रहती हैं।", "बँकिंग, UPI आणि पासवर्ड स्क्रीन पाहणाऱ्यांपासून आपोआप लपतात.");
+        put("Talk", "बोलें", "बोला");
+        put("End help", "मदद समाप्त", "मदत संपवा");
+        put("Stop sharing", "शेयर बंद करें", "शेअर बंद करा");
+        put("End help?", "मदद समाप्त करें?", "मदत संपवायची?");
+        put("Stop sharing?", "शेयर बंद करें?", "शेअर बंद करायचे?");
+        put("Everyone watching will be disconnected.", "देखने वाले सभी लोग डिस्कनेक्ट हो जाएँगे।", "पाहणारे सर्वजण डिस्कनेक्ट होतील.");
+        put("Start sharing", "शेयर शुरू करें", "शेअर सुरू करा");
         put("Meeting", "मीटिंग", "मीटिंग");
         put("Invite people", "लोगों को बुलाएँ", "लोकांना बोलवा");
         put("People", "लोग", "लोक");
