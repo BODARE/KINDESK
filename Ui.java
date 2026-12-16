@@ -28,18 +28,27 @@ final class Ui {
      * content clear of those bars and of the on-screen keyboard, and colours the bar areas to match.
      */
     static void fitSystemBars(android.app.Activity a, int barColor) {
+        fitSystemBars(a, barColor, barColor);
+    }
+
+    /** Like above, with one colour behind the status bar (top) and another behind the navigation bar (bottom). */
+    static void fitSystemBars(android.app.Activity a, int barColor, int bottomColor) {
         android.view.View content = a.findViewById(android.R.id.content);
         if (content == null) return;
-        a.getWindow().getDecorView().setBackgroundColor(barColor);
+        android.view.View decor = a.getWindow().getDecorView();
+        decor.setBackgroundColor(barColor);
         boolean dark = android.graphics.Color.luminance(barColor) < 0.5f;
+        boolean darkBottom = android.graphics.Color.luminance(bottomColor) < 0.5f;
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             android.view.WindowInsetsController wic = a.getWindow().getInsetsController();
             if (wic != null) {
-                int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                wic.setSystemBarsAppearance(dark ? 0 : light, light);
+                int ls = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+                int ln = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                wic.setSystemBarsAppearance((dark ? 0 : ls) | (darkBottom ? 0 : ln), ls | ln);
             }
         }
+        final int top = barColor;
+        final int bottom = bottomColor;
         content.setOnApplyWindowInsetsListener((v, insets) -> {
             int l;
             int t;
@@ -60,6 +69,34 @@ final class Ui {
                 b = insets.getSystemWindowInsetBottom();
             }
             v.setPadding(l, t, r, b);
+            if (top != bottom) {
+                final int topH = t;
+                decor.setBackground(new android.graphics.drawable.Drawable() {
+                    private final android.graphics.Paint p = new android.graphics.Paint();
+
+                    @Override
+                    public void draw(android.graphics.Canvas c) {
+                        android.graphics.Rect bnd = getBounds();
+                        p.setColor(bottom);
+                        c.drawRect(bnd.left, bnd.top, bnd.right, bnd.bottom, p);
+                        p.setColor(top);
+                        c.drawRect(bnd.left, bnd.top, bnd.right, bnd.top + topH, p);
+                    }
+
+                    @Override
+                    public void setAlpha(int alpha) {
+                    }
+
+                    @Override
+                    public void setColorFilter(android.graphics.ColorFilter cf) {
+                    }
+
+                    @Override
+                    public int getOpacity() {
+                        return android.graphics.PixelFormat.OPAQUE;
+                    }
+                });
+            }
             return insets;
         });
         content.requestApplyInsets();
