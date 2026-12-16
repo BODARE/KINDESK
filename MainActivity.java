@@ -316,7 +316,7 @@ public class MainActivity extends Activity {
     private void showHome() {
         frame.setTag("home");
         frame.removeAllViews();
-        Ui.fitSystemBars(this, Ui.VIOLET);
+        Ui.fitSystemBars(this, Ui.VIOLET, WHITE);
         List<Circle.Person> circle = Circle.load(this);
         Circle.Person sel = null;
         for (Circle.Person p : circle) if (p.code.equals(selectedCode)) sel = p;
@@ -620,7 +620,7 @@ public class MainActivity extends Activity {
     private void showCircle() {
         frame.setTag("circle");
         frame.removeAllViews();
-        Ui.fitSystemBars(this, Ui.PAPER);
+        Ui.fitSystemBars(this, Ui.PAPER, WHITE);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this);
@@ -665,7 +665,7 @@ public class MainActivity extends Activity {
     private void showProfile() {
         frame.setTag("profile");
         frame.removeAllViews();
-        Ui.fitSystemBars(this, Ui.PAPER);
+        Ui.fitSystemBars(this, Ui.PAPER, WHITE);
         Account acc = Account.load(getFilesDir());
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -799,10 +799,14 @@ public class MainActivity extends Activity {
         it.setOrientation(LinearLayout.VERTICAL);
         it.setGravity(Gravity.CENTER_HORIZONTAL);
         int color = on ? Ui.VIOLET : 0xFF6F6A8C;
-        it.addView(new Icon(this, icon, color), new LinearLayout.LayoutParams(dp(22), dp(22)));
-        TextView t = Ui.text(this, label, 11, color, on);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        ilp.gravity = Gravity.CENTER_HORIZONTAL;
+        it.addView(new Icon(this, icon, color), ilp);
+        TextView t = Ui.centered(this, label, 11, color, on);
         t.setPadding(0, dp(3), 0, 0);
-        it.addView(t);
+        t.setMaxLines(1);
+        it.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         it.setClickable(true);
         it.setContentDescription(label);
         it.setOnClickListener(click);
