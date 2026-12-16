@@ -6,7 +6,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.lang.management.ManagementFactory;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -373,10 +372,12 @@ final class KindeskAdmin {
         Runtime rt = Runtime.getRuntime();
         double cpu = -1;
         try {
-            java.lang.management.OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
-            if (os instanceof com.sun.management.OperatingSystemMXBean) {
-                cpu = ((com.sun.management.OperatingSystemMXBean) os).getProcessCpuLoad();
-            }
+            // Looked up by name: this file is also copied into the Android build, which has no such classes.
+            Object os = Class.forName("java.lang.management.ManagementFactory")
+                    .getMethod("getOperatingSystemMXBean").invoke(null);
+            java.lang.reflect.Method m = Class.forName("com.sun.management.OperatingSystemMXBean")
+                    .getMethod("getProcessCpuLoad");
+            cpu = ((Number) m.invoke(os)).doubleValue();
         } catch (Throwable ignored) {
             // Not available here.
         }
