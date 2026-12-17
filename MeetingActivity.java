@@ -639,11 +639,54 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 .show());
     }
 
+    /** Three choices like a remote-desktop app: full control, tap and swipe only, or watch only. */
+    private View accessPicker(byte[] chosen) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(this, 20);
+        box.setPadding(p, Ui.dp(this, 4), p, 0);
+        box.addView(Ui.text(this, Lang.t("What can they do?"), 14, Ui.INK, true));
+        android.widget.RadioGroup g = new android.widget.RadioGroup(this);
+        String[][] opts = {
+                {Lang.t("Full control"), Lang.t("Tap, swipe and type. Best for filling forms.")},
+                {Lang.t("Tap and swipe only"), Lang.t("They can open apps and press buttons, but not type.")},
+                {Lang.t("Watch only"), Lang.t("They only see your screen and guide you by voice.")}};
+        byte[] levels = {Room.ACCESS_FULL, Room.ACCESS_TAP, Room.ACCESS_VIEW};
+        for (int i = 0; i < 3; i++) {
+            android.widget.RadioButton r = new android.widget.RadioButton(this);
+            r.setId(View.generateViewId());
+            r.setText(opts[i][0] + "\n" + opts[i][1]);
+            r.setTextSize(13);
+            r.setTextColor(Ui.INK);
+            r.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), 0, Ui.dp(this, 6));
+            final byte level = levels[i];
+            r.setOnCheckedChangeListener((b, on) -> {
+                if (on) chosen[0] = level;
+            });
+            g.addView(r);
+            if (level == chosen[0]) r.setChecked(true);
+        }
+        box.addView(g);
+        return box;
+    }
+
+    /** While being helped: change how much the helper can do. */
+    private void askChangeAccess(MeetingSession s) {
+        byte[] chosen = {s.myAccess};
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Change access"))
+                .setView(accessPicker(chosen))
+                .setNegativeButton(Lang.t("Cancel"), null)
+                .setPositiveButton(Lang.t("Save"), (d, w) -> s.changeAccess(chosen[0]))
+                .show();
+    }
+
     @Override
     public void askShareAndAllow(int fromId, String name) {
         runOnUiThread(() -> {
             MeetingSession s = MeetingSession.current;
             if (s == null) return;
+            byte[] chosen = {Room.ACCESS_FULL};
             new AlertDialog.Builder(this)
                     .setTitle(Lang.t("{name} wants to control this phone", name))
                     .setMessage(Lang.t("Tap Share and allow. Android will ask once to start sharing: tap Start now. Then "
@@ -651,11 +694,13 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                             + "\u26A0 Never allow someone who called you saying they are from a bank, police, a courier, a "
                             + "phone company or the government. That is a scam.\n\nBanking, UPI and password screens stay "
                             + "hidden from them.", name))
+                    .setView(accessPicker(chosen))
                     .setNegativeButton(Lang.t("Don't allow"), (x, w) -> {
                         s.allowAfterShare = -1;
                         s.refuseControl(fromId);
                     })
                     .setPositiveButton(Lang.t("Share and allow"), (x, w) -> {
+                        s.myAccess = chosen[0];
                         s.allowAfterShare = fromId;
                         toggleShare();
                     })
@@ -669,14 +714,16 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         runOnUiThread(() -> {
             MeetingSession s = MeetingSession.current;
             if (s == null) return;
+            byte[] chosen = {Room.ACCESS_FULL};
             AlertDialog d = new AlertDialog.Builder(this)
                     .setTitle(Lang.t("{name} wants to control this phone", name))
+                    .setView(accessPicker(chosen))
                     .setMessage(Lang.t("If you allow, {name} can see your screen and tap, swipe and type on it. A red bar with Stop "
                             + "stays on top while they help.\n\n\u26A0 Never allow someone who called you saying they are "
                             + "from a bank, police, a courier, a phone company or the government. That is a scam.\n\n"
                             + "Banking, UPI and password screens stay hidden from them.", name))
                     .setNegativeButton(Lang.t("Don't allow"), (x, w) -> s.refuseControl(fromId))
-                    .setPositiveButton(Lang.t("Allow"), (x, w) -> s.allowControl(fromId))
+                    .setPositiveButton(Lang.t("Allow"), (x, w) -> s.allowControl(fromId, chosen[0]))
                     .setCancelable(false)
                     .show();
             // A short wait before Allow works, so nobody is rushed into it.
@@ -1028,6 +1075,19 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                     : s.controlledByName), 16, 0xFF6B3A06, true));
             ctl.addView(Ui.text(this, Lang.t("Stop at any time. The red bar at the top of your screen does the same."),
                     13, 0xFF6B3A06, false), Ui.wide(this, 2));
+            LinearLayout acc = new LinearLayout(this);
+            acc.setGravity(Gravity.CENTER_VERTICAL);
+            acc.addView(Ui.text(this, Lang.t("Access") + ": " + Lang.t(MeetingSession.accessName(s.myAccess)), 14,
+                    0xFF6B3A06, true), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView change = Ui.centered(this, Lang.t("Change"), 14, Ui.VIOLET, true);
+            change.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+            GradientDrawable cg = new GradientDrawable();
+            cg.setColor(0xFFFFFFFF);
+            cg.setCornerRadius(Ui.dp(this, 99));
+            change.setBackground(cg);
+            change.setOnClickListener(v -> askChangeAccess(s));
+            acc.addView(change);
+            ctl.addView(acc, Ui.wide(this, 10));
             Button stopCtl = Ui.button(this, Lang.t("Stop control"), true);
             GradientDrawable sb = new GradientDrawable();
             sb.setColor(0xFFE5484D);
@@ -1606,7 +1666,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         boolean inControl = s.controlling.contains(p.id);
         focusControl.setVisibility(controllable ? View.VISIBLE : View.GONE);
         focusControl.setText(Lang.t(inControl ? "Stop control" : "Control"));
-        String how = p.isPhone() ? (s.mirrorAll && s.controlling.size() > 1
+        Byte level = s.accessTo.get(p.id);
+        String how = level != null && level != Room.ACCESS_FULL ? "\n" + Lang.t(MeetingSession.accessName(level))
+                : p.isPhone() ? (s.mirrorAll && s.controlling.size() > 1
                 ? "\nSame tap on all " + s.controlling.size() + " phones" : "\nTap, swipe and type") : "\nTap the screen to click";
         focusTitle.setText(p.name + (inControl ? how : ""));
         if (phoneKeys != null) phoneKeys.setVisibility(inControl && p.isPhone() ? View.VISIBLE : View.GONE);
