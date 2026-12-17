@@ -241,6 +241,15 @@ final class Lang {
         put("Change access", "एक्सेस बदलें", "ॲक्सेस बदला");
         put("Access", "एक्सेस", "ॲक्सेस");
         put("Change", "बदलें", "बदला");
+        put("Share & See", "दिखाएँ और देखें", "दाखवा आणि पाहा");
+        put("Show my screen", "मेरी स्क्रीन दिखाएँ", "माझी स्क्रीन दाखवा");
+        put("See a screen", "स्क्रीन देखें", "स्क्रीन पाहा");
+        put("Kindesk gives you a code. Send it, and others see your screen.",
+                "Kindesk आपको एक कोड देगा। उसे भेजें, और दूसरे आपकी स्क्रीन देखेंगे।",
+                "Kindesk तुम्हाला एक कोड देईल. तो पाठवा, आणि इतर तुमची स्क्रीन पाहतील.");
+        put("Type the code someone sent you to see their screen or join their meeting.",
+                "किसी के भेजे कोड को टाइप करें, उनकी स्क्रीन देखने या मीटिंग में जुड़ने के लिए।",
+                "कोणी पाठवलेला कोड टाइप करा, त्यांची स्क्रीन पाहण्यासाठी किंवा मीटिंगमध्ये जाण्यासाठी.");
         put("Send code again", "कोड फिर भेजें", "कोड पुन्हा पाठवा");
         put("Rename", "नाम बदलें", "नाव बदला");
         put("Remove from circle", "सर्कल से हटाएँ", "सर्कलमधून काढा");

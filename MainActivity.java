@@ -577,19 +577,15 @@ public class MainActivity extends Activity {
         LinearLayout r1 = new LinearLayout(this);
         r1.addView(tile(Icon.VIDEO, Ui.VIOLET, 0xFFECE4FC, Lang.t("New meeting"), v -> startActivity(
                 new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_NEW_MEETING, true))), half(true));
-        r1.addView(tile(Icon.JOIN, 0xFF2F6FDB, 0xFFE0EAFB, Lang.t("Join with code"), v -> askJoin()), half(false));
+        r1.addView(tile(Icon.SHARE, 0xFFB85F06, 0xFFFCEBD9, Lang.t("Share & See"), v -> showShareAndSee()), half(false));
         grid.addView(r1);
         LinearLayout r2 = new LinearLayout(this);
-        r2.addView(tile(Icon.SHARE, 0xFFB85F06, 0xFFFCEBD9, Lang.t("Share screen"), v -> startActivity(
-                new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_SHARE_SCREEN, true))), half(true));
         r2.addView(tile(Icon.CALENDAR, 0xFF0E8F84, 0xFFDDF6F3, Lang.t("Schedule"),
-                v -> startActivity(new Intent(this, PlannerActivity.class))), half(false));
-        grid.addView(r2, Ui.wide(this, 10));
-        LinearLayout r3 = new LinearLayout(this);
-        r3.addView(tile(Icon.PEOPLE, 0xFF14112E, 0xFFE7E5F0, Lang.t("Kindesk Fleet · control many phones"),
+                v -> startActivity(new Intent(this, PlannerActivity.class))), half(true));
+        r2.addView(tile(Icon.PEOPLE, 0xFF14112E, 0xFFE7E5F0, Lang.t("Kindesk Fleet"),
                 v -> startActivity(new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_FLEET, true))),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        grid.addView(r3, Ui.wide(this, 10));
+                half(false));
+        grid.addView(r2, Ui.wide(this, 10));
         col.addView(grid);
 
         // The big "I need help" button
@@ -764,6 +760,51 @@ public class MainActivity extends Activity {
     private void refresh() {
         if ("circle".equals(frame.getTag())) showCircle();
         else showHome();
+    }
+
+    /** Both sides of a screen share in one place: show my screen, or see someone's with their code. */
+    private void showShareAndSee() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(6), dp(18), dp(4));
+        final AlertDialog[] dialog = new AlertDialog[1];
+        box.addView(choiceCard(Icon.SHARE, 0xFFB85F06, 0xFFFCEBD9, Lang.t("Show my screen"),
+                Lang.t("Kindesk gives you a code. Send it, and others see your screen."), v -> {
+                    dialog[0].dismiss();
+                    startActivity(new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_SHARE_SCREEN, true));
+                }));
+        box.addView(choiceCard(Icon.JOIN, 0xFF2F6FDB, 0xFFE0EAFB, Lang.t("See a screen"),
+                Lang.t("Type the code someone sent you to see their screen or join their meeting."), v -> {
+                    dialog[0].dismiss();
+                    askJoin();
+                }), Ui.wide(this, 10));
+        dialog[0] = new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Share & See"))
+                .setView(box)
+                .setNegativeButton(Lang.t("Not now"), null)
+                .show();
+    }
+
+    private View choiceCard(int icon, int fg, int bg, String title, String sub, View.OnClickListener click) {
+        LinearLayout c = new LinearLayout(this);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable g = round(WHITE, 16);
+        g.setStroke(dp(1), LINE);
+        c.setBackground(g);
+        c.setPadding(dp(12), dp(14), dp(12), dp(14));
+        FrameLayout ic = new FrameLayout(this);
+        ic.setBackground(round(bg, 12));
+        ic.addView(new Icon(this, icon, fg), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        c.addView(ic, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setPadding(dp(12), 0, 0, 0);
+        t.addView(Ui.text(this, title, 16, Ui.INK, true));
+        t.addView(Ui.text(this, sub, 12, Ui.MUTED, false), Ui.wide(this, 2));
+        c.addView(t, weight());
+        c.setClickable(true);
+        c.setOnClickListener(click);
+        return c;
     }
 
     private void askJoin() {

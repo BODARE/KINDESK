@@ -400,14 +400,13 @@ final class DeskHome extends JFrame {
         main.add(hero);
         main.add(Box.createVerticalStrut(20));
 
-        JPanel tiles = new JPanel(new GridLayout(1, 4, 16, 0));
+        JPanel tiles = new JPanel(new GridLayout(1, 3, 16, 0));
         tiles.setOpaque(false);
         tiles.setMaximumSize(new Dimension(Integer.MAX_VALUE, 130));
         tiles.setAlignmentX(0f);
         tiles.add(tile("New meeting", "Up to 300 people", new Color(0xECE4FC), VIOLET, this::newMeeting));
-        tiles.add(joinTile());
-        tiles.add(tile("Share this PC", "Show your screen with a code", new Color(0xFCEBD9), new Color(0xB85F06),
-                () -> DeskApp.startHost(this, name().isEmpty() ? defaultName : name(), true, true, DeskApp.savedServer())));
+        tiles.add(tile("Share & See", "Show your screen, or see someone's with a code", new Color(0xFCEBD9),
+                new Color(0xB85F06), this::shareAndSee, "Share this PC"));
         tiles.add(tile("Schedule", "Plan a meeting, get reminders", new Color(0xDDF6F3), new Color(0x0E8F84),
                 () -> DeskPlanner.open(this)));
         main.add(tiles);
@@ -736,6 +735,31 @@ final class DeskHome extends JFrame {
         t.add(left(DeskApp.label(sub, Font.PLAIN, 12, MUTED)));
         clickable(t, click);
         return t;
+    }
+
+    /** One place for both sides of a screen share: show mine, or see someone's with their code. */
+    private void shareAndSee() {
+        String[] options = {"Show my screen", "See a screen (enter code)", "Cancel"};
+        int pick = JOptionPane.showOptionDialog(this,
+                "<html><body style='width:340px'><b>Show my screen</b>: Kindesk gives you a code. Send it, and others "
+                        + "see your screen.<br><br><b>See a screen</b>: type the code someone sent you to see their screen "
+                        + "or join their meeting.</body></html>",
+                "Share & See", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+        if (pick == 0) {
+            DeskApp.startHost(this, name().isEmpty() ? defaultName : name(), true, true, DeskApp.savedServer());
+        } else if (pick == 1) {
+            String text = JOptionPane.showInputDialog(this, "Paste the link or type the code:", "See a screen",
+                    JOptionPane.PLAIN_MESSAGE);
+            if (text == null || text.trim().isEmpty()) return;
+            String c = Room.findCode(text);
+            if (c == null) {
+                JOptionPane.showMessageDialog(this, "Paste the invite link or type the 10-character code.");
+                return;
+            }
+            String s = Room.findServer(text);
+            if (s != null) DeskApp.saveServer(s);
+            DeskApp.startJoin(this, name().isEmpty() ? defaultName : name(), "", c, false, DeskApp.savedServer());
+        }
     }
 
     private JComponent joinTile() {
