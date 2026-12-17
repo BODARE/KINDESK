@@ -80,12 +80,18 @@ public class MainActivity extends Activity {
             showHome();
         } else if ("profile".equals(frame.getTag())) {
             showProfile();
+        } else if ("ready".equals(frame.getTag())) {
+            showReady();
         }
     }
 
     @Override
     public void onBackPressed() {
         Object tag = frame.getTag();
+        if ("ready".equals(tag)) {
+            readyDone();
+            return;
+        }
         if ("circle".equals(tag) || "profile".equals(tag)) {
             showHome();
             return;
@@ -324,7 +330,152 @@ public class MainActivity extends Activity {
 
     // =================================================================== home
 
+    // =================================================================== "Get ready" permissions page
+
+    private static final int REQ_PERMS = 44;
+
+    private boolean granted(String permission) {
+        return checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Shown once after sign-in (and from Profile): the switches Kindesk needs, each explained in plain words.
+     * Nothing is switched on without the person tapping it, and each one can be skipped.
+     */
+    private void showReady() {
+        frame.setTag("ready");
+        frame.removeAllViews();
+        Ui.fitSystemBars(this, Ui.VIOLET, Ui.PAPER);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Ui.PAPER);
+        LinearLayout head = Ui.header(this, Lang.t("Get Kindesk ready"),
+                Lang.t("Turn these on once so meetings and remote help work smoothly. You can change them any time."));
+        head.getChildAt(0).setOnClickListener(v -> readyDone());
+        page.addView(head);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(14), dp(16), dp(24));
+
+        boolean sdk33 = android.os.Build.VERSION.SDK_INT >= 33;
+        col.addView(readyRow(Icon.SHIELD, Lang.t("Remote help switch"),
+                Lang.t("Lets a family member you allow tap, swipe and type on this phone, for example to fill a form "
+                        + "for you. Needed on the phone that gets help, and on every phone in a Kindesk Fleet."),
+                RemoteControlService.isOn(this), v -> explainRemoteHelp()));
+        col.addView(readyRow(Icon.MIC, Lang.t("Microphone"),
+                Lang.t("So people can hear you in meetings and while helping."),
+                granted(android.Manifest.permission.RECORD_AUDIO),
+                v -> requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, REQ_PERMS)));
+        col.addView(readyRow(Icon.VIDEO, Lang.t("Camera"),
+                Lang.t("So people can see you in video meetings. Kindesk never takes photos by itself."),
+                granted(android.Manifest.permission.CAMERA),
+                v -> requestPermissions(new String[] {android.Manifest.permission.CAMERA}, REQ_PERMS)));
+        if (sdk33) {
+            col.addView(readyRow(Icon.CHAT, Lang.t("Notifications"),
+                    Lang.t("So you see when someone asks for help, a meeting starts, or the red Stop bar is on."),
+                    granted("android.permission.POST_NOTIFICATIONS"),
+                    v -> requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, REQ_PERMS)));
+        }
+        col.addView(readyRow(Icon.HAND, Lang.t("Show Stop button over other apps"),
+                Lang.t("Keeps the red Stop button on top of every app while you share, so you can end it in one tap."),
+                android.provider.Settings.canDrawOverlays(this), v -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException e) {
+                        Toast.makeText(this, Lang.t("Open Settings → Apps → Kindesk → Display over other apps."),
+                                Toast.LENGTH_LONG).show();
+                    }
+                }));
+        LinearLayout note = Ui.box(this);
+        note.addView(Ui.text(this, Lang.t("Screen sharing"), 15, Ui.INK, true));
+        note.addView(Ui.text(this, Lang.t("Android asks every time you share your screen. That is Android's own safety "
+                + "rule: tap Start now when you see it."), 13, Ui.MUTED, false), Ui.wide(this, 4));
+        col.addView(note, Ui.wide(this, 10));
+
+        Button done = bigButton(Lang.t("Done"), Ui.VIOLET, WHITE);
+        done.setOnClickListener(v -> readyDone());
+        col.addView(done, Ui.wide(this, 18));
+        TextView later = Ui.centered(this, Lang.t("I'll do this later"), 14, Ui.MUTED, false);
+        later.setPadding(0, dp(12), 0, dp(4));
+        later.setOnClickListener(v -> readyDone());
+        col.addView(later);
+        scroll.addView(col);
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        frame.addView(page);
+    }
+
+    private void readyDone() {
+        prefs().edit().putBoolean("ready_seen", true).apply();
+        showHome();
+    }
+
+    private View readyRow(int icon, String title, String sub, boolean on, View.OnClickListener turnOn) {
+        LinearLayout row = Ui.box(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout ic = new FrameLayout(this);
+        ic.setBackground(round(on ? 0xFFDDF6F3 : 0xFFECE4FC, 12));
+        ic.addView(new Icon(this, icon, on ? 0xFF0E8F84 : Ui.VIOLET), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        row.addView(ic, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.setPadding(dp(12), 0, dp(10), 0);
+        txt.addView(Ui.text(this, title, 15, Ui.INK, true));
+        txt.addView(Ui.text(this, sub, 12, Ui.MUTED, false), Ui.wide(this, 2));
+        row.addView(txt, weight());
+        if (on) {
+            TextView ok = Ui.centered(this, "✓ " + Lang.t("On"), 13, 0xFF0E8F84, true);
+            ok.setPadding(dp(10), dp(6), dp(10), dp(6));
+            ok.setBackground(round(0xFFDDF6F3, 99));
+            row.addView(ok);
+        } else {
+            Button b = bigButton(Lang.t("Turn on"), Ui.VIOLET, WHITE);
+            b.setTextSize(13);
+            b.setOnClickListener(turnOn);
+            row.addView(b);
+        }
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        wrap.setPadding(0, 0, 0, dp(10));
+        return wrap;
+    }
+
+    /** Google Play needs this plain explanation before sending people to the Accessibility setting. */
+    private void explainRemoteHelp() {
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Remote help switch"))
+                .setMessage(Lang.t("Kindesk uses Android's Accessibility service only for remote help:\n\n"
+                        + "• To do the taps, swipes and typing of a helper you allowed.\n"
+                        + "• To notice banking, UPI and password screens so they are hidden from the helper.\n\n"
+                        + "It works only while you share your screen and after you tap Allow. Kindesk does not save or send "
+                        + "what is on your screen anywhere else, and never types into password boxes.\n\n"
+                        + "Next: tap Open settings → Installed apps (or Downloaded apps) → Kindesk remote help → switch on, "
+                        + "then come back."))
+                .setNegativeButton(Lang.t("Not now"), null)
+                .setPositiveButton(Lang.t("Open settings"), (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (RuntimeException e) {
+                        Toast.makeText(this, Lang.t("Open Settings → Accessibility → Kindesk remote help."),
+                                Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQ_PERMS && "ready".equals(frame.getTag())) showReady();
+    }
+
     private void showHome() {
+        if (!prefs().getBoolean("ready_seen", false)) {
+            showReady();
+            return;
+        }
         frame.setTag("home");
         frame.removeAllViews();
         Ui.fitSystemBars(this, Ui.VIOLET, WHITE);
@@ -434,6 +585,11 @@ public class MainActivity extends Activity {
         r2.addView(tile(Icon.CALENDAR, 0xFF0E8F84, 0xFFDDF6F3, Lang.t("Schedule"),
                 v -> startActivity(new Intent(this, PlannerActivity.class))), half(false));
         grid.addView(r2, Ui.wide(this, 10));
+        LinearLayout r3 = new LinearLayout(this);
+        r3.addView(tile(Icon.PEOPLE, 0xFF14112E, 0xFFE7E5F0, Lang.t("Kindesk Fleet · control many phones"),
+                v -> startActivity(new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_FLEET, true))),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        grid.addView(r3, Ui.wide(this, 10));
         col.addView(grid);
 
         // The big "I need help" button
@@ -750,6 +906,7 @@ public class MainActivity extends Activity {
                     }
                     confirmWithLock(REQ_LOCK_ON);
                 }));
+        pr.addView(profileRow(Lang.t("App permissions (remote help, mic, camera)"), v -> showReady()));
         pr.addView(profileRow(Lang.t("How your data is kept safe"), v -> showDataSafety()));
         pr.addView(profileRow(Lang.t("Privacy policy"), v -> showPrivacy()));
         pr.addView(profileRow(Lang.t("Delete everything on this phone"), v -> askWipe()));

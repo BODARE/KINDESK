@@ -367,6 +367,27 @@ final class Lang {
                         + "कुरिअर, मोबाइल कंपनी किंवा सरकारकडून असल्याचे सांगत असेल, तर कधीही परवानगी देऊ नका. ही फसवणूक "
                         + "आहे.\n\nबँक, UPI आणि पासवर्डच्या स्क्रीन त्यांच्यापासून लपवलेल्या राहतील.");
         put("Allow", "अनुमति दें", "परवानगी द्या");
+        // Get ready page and Kindesk Fleet
+        put("Get Kindesk ready", "Kindesk तैयार करें", "Kindesk तयार करा");
+        put("Turn these on once so meetings and remote help work smoothly. You can change them any time.",
+                "इन्हें एक बार चालू करें ताकि मीटिंग और रिमोट मदद आसानी से चलें। आप इन्हें कभी भी बदल सकते हैं।",
+                "मीटिंग आणि रिमोट मदत नीट चालावी म्हणून हे एकदा चालू करा. तुम्ही हे कधीही बदलू शकता.");
+        put("Remote help switch", "रिमोट मदद स्विच", "रिमोट मदत स्विच");
+        put("Microphone", "माइक्रोफ़ोन", "मायक्रोफोन");
+        put("Notifications", "सूचनाएँ", "सूचना");
+        put("Show Stop button over other apps", "दूसरे ऐप्स पर रोकें बटन दिखाएँ", "इतर ॲप्सवर थांबवा बटण दाखवा");
+        put("Screen sharing", "स्क्रीन शेयर करना", "स्क्रीन शेअर करणे");
+        put("Turn on", "चालू करें", "चालू करा");
+        put("On", "चालू", "चालू");
+        put("Done", "हो गया", "झाले");
+        put("I'll do this later", "मैं यह बाद में करूँगा", "मी हे नंतर करेन");
+        put("App permissions (remote help, mic, camera)", "ऐप अनुमतियाँ (रिमोट मदद, माइक, कैमरा)",
+                "ॲप परवानग्या (रिमोट मदत, माइक, कॅमेरा)");
+        put("Share and allow", "शेयर करें और अनुमति दें", "शेअर करा आणि परवानगी द्या");
+        put("Kindesk Fleet · control many phones", "Kindesk Fleet · कई फ़ोन एक साथ चलाएँ",
+                "Kindesk Fleet · अनेक फोन एकत्र चालवा");
+        put("Kindesk Fleet is ready", "Kindesk Fleet तैयार है", "Kindesk Fleet तयार आहे");
+        put("Send code", "कोड भेजें", "कोड पाठवा");
         put("Don't allow", "अनुमति न दें", "परवानगी देऊ नका");
         put("Control stopped", "नियंत्रण रोक दिया गया", "नियंत्रण थांबवले");
         put("Was {name} someone you know?\n\nIf they said they were from a bank, police, a courier or a company, it is "

@@ -52,6 +52,19 @@ final class RoomHub implements RelayLink.HostListener {
     private final String code;
     private final SecureChannel.Sealer sealer;
     private final Map<Integer, Member> members = new ConcurrentHashMap<>();
+    /**
+     * Kindesk Fleet: one person controls many phones. Each phone's screen goes only to the host and co-hosts
+     * (not to every other phone), and phones send fewer pictures, so 100 phones do not flood the network.
+     */
+    private volatile boolean fleet;
+
+    void startAsFleet() {
+        fleet = true;
+    }
+
+    /** Slowest picture gap a fleet phone uses while nobody is tapping on it. */
+    static final int FLEET_GAP_MS = 2000;
+
     /** Who is allowed to control whom: target id -> controller id. */
     private final Map<Integer, Integer> controlGrants = new ConcurrentHashMap<>();
     private final AtomicInteger nextId = new AtomicInteger(1);
@@ -451,6 +464,7 @@ final class RoomHub implements RelayLink.HostListener {
         me.send(sealer.seal(Room.ROOM_STATE, roomStateBody()));
         if (webinar()) me.send(sealer.seal(Room.ATTENDEES, Room.intBytes(attendeeCount())));
         if (poll != null) me.send(sealer.seal(Room.POLL, Room.encodePoll(pollWithCounts())));
+        if (fleet && !isMod(me)) me.send(sealer.seal(Room.FLEET, Room.intBytes(FLEET_GAP_MS)));
         broadcastRoster();
         sendWaitList();
     }
@@ -498,6 +512,15 @@ final class RoomHub implements RelayLink.HostListener {
                 int key = camera ? (from.id | Room.CAMERA_KEY) : from.id;
                 byte[] wire = sealer.seal(m.type, Room.withId(from.id, body));
                 RelayLink r = relay;
+                if (fleet && !isMod(from)) {
+                    // A fleet phone's screen goes only to the people controlling the fleet.
+                    for (Member other : members.values()) {
+                        if (other == from || !isMod(other)) continue;
+                        if (!other.viaInternet()) other.sendPicture(key, wire);
+                        else if (r != null) r.sendScreenTo(other.relayStream, key, wire);
+                    }
+                    break;
+                }
                 for (Member other : members.values()) {
                     if (other == from || !together(other, from)) continue;
                     if (!other.viaInternet()) other.sendPicture(key, wire);

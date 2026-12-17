@@ -43,6 +43,10 @@ final class RoomClient {
         default void onChat(int fromId, int targetId, String text) {
         }
 
+        /** This device joined a Kindesk Fleet: send screen pictures at most every {@code gapMs} while idle. */
+        default void onFleet(int gapMs) {
+        }
+
         default void onReaction(int fromId, int index) {
         }
 
@@ -183,6 +187,9 @@ final class RoomClient {
                     }
                     case Room.CONTROL_END:
                         listener.onControlEnded(Room.readInt(body));
+                        break;
+                    case Room.FLEET:
+                        if (body.length >= 4) listener.onFleet(Room.readInt(body));
                         break;
                     case Room.NOTICE:
                         notice = new String(body, StandardCharsets.UTF_8);
