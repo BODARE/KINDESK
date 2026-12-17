@@ -332,6 +332,8 @@ final class MeetingSession implements RoomClient.Listener {
     volatile long fleetBoostUntil;
     /** On the controller: every tap, swipe, key and text goes to all phones I control, not just the one I see. */
     volatile boolean mirrorAll;
+    /** The session that just closed by itself (for reconnecting after a network drop). */
+    static volatile MeetingSession lastClosed;
     /** The owner tapped "Share and allow": allow this person as soon as sharing starts (-1 = none). */
     volatile int allowAfterShare = -1;
 
@@ -1019,19 +1021,36 @@ final class MeetingSession implements RoomClient.Listener {
     // ------------------------------------------------------------------ helping (I control another phone or a PC)
 
     /** Touches on a controlled screen: down, move and up become taps, swipes and long presses there. */
+    private long lastLimitToast;
+
+    /** False (and a short message) when the owner allowed less than this action needs. */
+    private boolean accessAllows(int targetId, boolean typing) {
+        Byte a = accessTo.get(targetId);
+        if (a == null || a == Room.ACCESS_FULL || (a == Room.ACCESS_TAP && !typing)) return true;
+        long now = System.currentTimeMillis();
+        Ui u = ui;
+        if (u != null && now - lastLimitToast > 4000) {
+            lastLimitToast = now;
+            u.toast(nameOf(targetId) + " allowed: " + accessName(a) + ". Ask them to change access if you need more.");
+        }
+        return mirrorAll; // in a fleet the other phones may allow it, so still send; each phone checks for itself
+    }
+
     void pointer(int targetId, byte action, float x, float y) {
+        if (!accessAllows(targetId, false)) return;
         // code 1 = the phone I am looking at (it speeds up its pictures); 2 = a copy for the rest of the fleet
         for (int id : targets(targetId)) client.sendInput(id, new Room.Input(action, x, y, id == targetId ? 1 : 2));
     }
 
     /** Back, Home, Recent apps or Notifications on a controlled phone. */
     void phoneButton(int targetId, int code) {
+        if (!accessAllows(targetId, code == Room.GLOBAL_NOTIFICATIONS)) return;
         for (int id : targets(targetId)) client.sendInput(id, new Room.Input(Room.IN_GLOBAL, 0, 0, code));
     }
 
     /** Types text into the box that has focus on a controlled phone (or a PC). */
     void typeText(int targetId, String text, boolean enter) {
-        if (text == null) return;
+        if (text == null || !accessAllows(targetId, true)) return;
         for (int id : targets(targetId)) {
             text.codePoints().limit(500).forEach(cp -> client.sendInput(id, new Room.Input(Room.IN_CHAR, 0, 0, cp)));
             if (enter) client.sendInput(id, new Room.Input(Room.IN_CHAR, 0, 0, 10));
@@ -1039,6 +1058,7 @@ final class MeetingSession implements RoomClient.Listener {
     }
 
     void deleteChar(int targetId) {
+        if (!accessAllows(targetId, true)) return;
         for (int id : targets(targetId)) client.sendInput(id, new Room.Input(Room.IN_CHAR, 0, 0, 8));
     }
 
@@ -1046,9 +1066,11 @@ final class MeetingSession implements RoomClient.Listener {
     public void onControlReply(int targetId, boolean allowed) {
         Room.Person p = person(targetId);
         String who = p != null ? p.name : "The computer";
+        boolean already = allowed && controlling.contains(targetId);
         if (allowed) controlling.add(targetId);
         else accessTo.remove(targetId);
         Ui u = ui;
+        if (u != null && already) return; // only the access level changed; onControlAccess tells them
         if (u != null) {
             u.toast(allowed ? "You can now control " + who + (p != null && p.isPhone()
                     ? ". Tap, swipe and type on its screen." : ". Tap on its screen to click.")
@@ -1090,6 +1112,7 @@ final class MeetingSession implements RoomClient.Listener {
 
     @Override
     public void onClosed(String reason) {
+        lastClosed = this;
         shutDown();
         Ui u = ui;
         if (u != null) u.closed(reason);

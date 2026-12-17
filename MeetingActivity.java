@@ -1903,6 +1903,12 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         if (requestCode != REQUEST_CAPTURE) return;
         if (resultCode != RESULT_OK || data == null) {
             Toast.makeText(this, "Screen sharing was not started.", Toast.LENGTH_SHORT).show();
+            MeetingSession s = MeetingSession.current;
+            if (s != null && s.allowAfterShare >= 0) {
+                int who = s.allowAfterShare;
+                s.allowAfterShare = -1;
+                s.refuseControl(who); // tell the helper instead of leaving them waiting
+            }
             return;
         }
         startForegroundService(new Intent(this, MeetingService.class)
@@ -2057,10 +2063,37 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     @Override
     public void closed(String reason) {
+        MeetingSession gone = MeetingSession.lastClosed;
+        MeetingSession.lastClosed = null;
         runOnUiThread(() -> {
             focusId = -1;
+            if (shouldReconnect(gone, reason)) {
+                reconnectTries++;
+                Toast.makeText(this, Lang.t("Connection dropped. Reconnecting…"), Toast.LENGTH_LONG).show();
+                autoFocusShared = "Viewing a phone".equals(gone.mode);
+                joinFrom(nameOrPhone(), gone.code);
+                return;
+            }
+            reconnectTries = 0;
             Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
             showSetup();
         });
+    }
+
+    private int reconnectTries;
+    private long lastReconnectAt;
+
+    /**
+     * After a network drop (not a goodbye from the host, not leaving, not being removed), join the same code again
+     * by itself, a few times. The host's phone reconnects too, so both meet again without anyone typing a code.
+     */
+    private boolean shouldReconnect(MeetingSession s, String reason) {
+        if (System.currentTimeMillis() - lastReconnectAt > 120_000) reconnectTries = 0; // an old drop does not count
+        if (s == null || s.isHost || !s.viaInternet || reconnectTries >= 3 || reason == null) return false;
+        lastReconnectAt = System.currentTimeMillis();
+        return reason.startsWith("The meeting ended or the connection was lost")
+                || reason.startsWith("The host ended the meeting") // the server says this when the host's network drops
+                || reason.startsWith("The internet server closed the connection")
+                || reason.contains("timed out") || reason.contains("Connection reset");
     }
 }

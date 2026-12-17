@@ -187,8 +187,23 @@ final class RoomHub implements RelayLink.HostListener {
         return members.size();
     }
 
+    /** Said to everyone when the host ends on purpose, so their apps do not try to reconnect. */
+    static final String ENDED_BY_HOST = "The meeting was ended by the host.";
+
     void stop() {
+        boolean wasRunning = running;
         running = false;
+        if (wasRunning && !members.isEmpty()) {
+            try {
+                byte[] bye = sealer.seal(Room.NOTICE, ENDED_BY_HOST.getBytes(StandardCharsets.UTF_8));
+                for (Member m : members.values()) m.send(bye);
+                Thread.sleep(250); // let the goodbye leave before the connections close
+            } catch (IOException ignored) {
+                // Nothing to say goodbye with.
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         ServerSocket ss = server;
         if (ss != null) {
             try {
@@ -534,6 +549,15 @@ final class RoomHub implements RelayLink.HostListener {
                 if (Room.loudness(body, body.length) >= SPEAKING_LOUDNESS) from.lastLoud = System.currentTimeMillis();
                 byte[] wire = sealer.seal(Room.AUDIO, Room.withId(from.id, body));
                 RelayLink r = relay;
+                if (fleet && !isMod(from)) {
+                    // A fleet phone's voice goes only to the people running the fleet, not to 99 other phones.
+                    for (Member other : members.values()) {
+                        if (other == from || !isMod(other)) continue;
+                        if (!other.viaInternet()) other.sendVoice(wire);
+                        else if (r != null && !r.busy()) r.sendTo(other.relayStream, wire);
+                    }
+                    break;
+                }
                 for (Member other : members.values()) {
                     if (other == from || !together(other, from)) continue;
                     if (!other.viaInternet()) other.sendVoice(wire);
