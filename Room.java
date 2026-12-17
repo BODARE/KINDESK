@@ -56,6 +56,7 @@ final class Room {
     static final byte WHITEBOARD = 33;      // client -> hub | hub -> everyone: see the WB_ codes
     static final byte CAPTION = 34;         // client -> hub: final flag + text | hub -> same room: int from + final flag + text
     static final byte ATTENDEES = 35;       // hub -> everyone (webinar): int number of attendees who only watch
+    static final byte FLEET = 36;           // hub -> member (Kindesk Fleet): int slowest screen gap in ms, to save data
 
     // Host commands (HOST_CMD). Co-hosts may use all of them except HC_COHOST.
     static final byte HC_MUTE = 1;          // target

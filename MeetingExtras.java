@@ -41,6 +41,29 @@ final class MeetingExtras {
     static void showMore(MeetingActivity a, MeetingSession s) {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
+        if (s.amMod() || "Kindesk Fleet".equals(s.mode)) {
+            int phones = 0;
+            for (Room.Person p : s.people) if (p.id != s.myId && p.isPhone()) phones++;
+            int asked = phones - s.controlling.size();
+            if (asked > 0) {
+                labels.add("Control all phones (" + asked + ")");
+                actions.add(() -> {
+                    int n = s.requestControlAll();
+                    Toast.makeText(a, "Asked " + n + " phones. Each owner taps \"Share and allow\" on their phone.",
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        }
+        if (s.controlling.size() >= 2) {
+            labels.add(s.mirrorAll ? "Same tap on all phones: ON (tap to turn off)"
+                    : "Same tap on all " + s.controlling.size() + " phones");
+            actions.add(() -> {
+                s.mirrorAll = !s.mirrorAll;
+                Toast.makeText(a, s.mirrorAll ? "Every tap, swipe and text now goes to all " + s.controlling.size()
+                        + " phones." : "Taps go only to the phone you are looking at.", Toast.LENGTH_LONG).show();
+                a.refresh();
+            });
+        }
         labels.add("Chat" + (s.unreadChat > 0 ? " (" + s.unreadChat + " new)" : ""));
         actions.add(() -> a.openPanel(CHAT));
         labels.add("Participants (" + s.people.size() + ")" + (s.amMod() && !s.waitList.isEmpty()

@@ -238,6 +238,8 @@ public class MeetingService extends Service {
             if (image == null || s == null) return;
             int people = Math.max(1, s.people.size());
             long gap = people <= 3 ? 150 : people <= 10 ? 250 : people <= 25 ? 400 : 600;
+            boolean fleetIdle = s.fleetGap > 0 && System.currentTimeMillis() > s.fleetBoostUntil;
+            if (s.fleetGap > 0) gap = fleetIdle ? s.fleetGap : 200; // a fleet phone: fast only while being tapped
             long now = SystemClock.uptimeMillis();
             if (now - lastFrameAt < gap) return;
             lastFrameAt = now;
@@ -265,7 +267,14 @@ public class MeetingService extends Service {
                 c.drawText(Lang.t("Banking, UPI or a password is open"), width / 2f, height / 2f + width / 12f, paint);
             }
             ByteArrayOutputStream jpeg = new ByteArrayOutputStream(96 * 1024);
-            exact.compress(Bitmap.CompressFormat.JPEG, people <= 10 ? 55 : 42, jpeg);
+            if (fleetIdle) {
+                // A small, rough picture is enough for the controller's grid of fleet phones.
+                Bitmap small = Bitmap.createScaledBitmap(exact, Math.max(1, width / 2), Math.max(1, height / 2), true);
+                small.compress(Bitmap.CompressFormat.JPEG, 35, jpeg);
+                if (small != exact) small.recycle();
+            } else {
+                exact.compress(Bitmap.CompressFormat.JPEG, people <= 10 ? 55 : 42, jpeg);
+            }
             s.sendFrame(jpeg.toByteArray(), exact); // exact is kept as my own preview tile
         } catch (Exception ignored) {
             // Skip this picture.

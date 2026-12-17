@@ -48,6 +48,10 @@ final class MeetingSession implements RoomClient.Listener {
         /** Control was asked for, but the Kindesk Accessibility switch is off: explain how to turn it on. */
         default void needControlSetup(String name) {
         }
+
+        /** Someone asks to control this phone but it is not sharing yet: offer "Share and allow". */
+        default void askShareAndAllow(int fromId, String name) {
+        }
     }
 
     /** One chat line as shown on the phone. */
@@ -135,8 +139,21 @@ final class MeetingSession implements RoomClient.Listener {
     /** A real meeting (not remote help) starts with the waiting room on, like Zoom and Google Meet. */
     static MeetingSession host(Context c, String name, String server, String fixedCode, boolean waitingRoom)
             throws IOException {
+        return host(c, name, server, fixedCode, waitingRoom, false);
+    }
+
+    /** Kindesk Fleet: this phone controls many phones; their screens come only here. */
+    static MeetingSession hostFleet(Context c, String name, String server) throws IOException {
+        MeetingSession s = host(c, name, server, null, false, true);
+        s.mode = "Kindesk Fleet";
+        return s;
+    }
+
+    private static MeetingSession host(Context c, String name, String server, String fixedCode, boolean waitingRoom,
+            boolean fleet) throws IOException {
         String code = fixedCode != null ? fixedCode : SecureChannel.newCode();
         RoomHub hub = new RoomHub(code);
+        if (fleet) hub.startAsFleet();
         if (waitingRoom) hub.startWithWaitingRoom();
         hub.start(Room.PORT);
         MeetingSession s = new MeetingSession(c, name, "127.0.0.1", null, code, hub);
@@ -298,8 +315,56 @@ final class MeetingSession implements RoomClient.Listener {
             if (controlledBy >= 0) clearControlledBy("Control ended because screen sharing stopped.");
         }
         client.sendState(on, micOn, cameraOn);
+        int after = allowAfterShare;
+        if (on && after >= 0) {
+            allowAfterShare = -1;
+            if (pendingControlFrom == after) allowControl(after); // the owner already tapped "Share and allow"
+        }
         Ui u = ui;
         if (u != null) u.refresh();
+    }
+
+    // ------------------------------------------------------------------ Kindesk Fleet
+
+    /** On a fleet phone: slowest gap between screen pictures while idle (0 = not in a fleet). */
+    volatile long fleetGap;
+    /** On a fleet phone: send pictures at normal speed until this time (someone is tapping on it). */
+    volatile long fleetBoostUntil;
+    /** On the controller: every tap, swipe, key and text goes to all phones I control, not just the one I see. */
+    volatile boolean mirrorAll;
+    /** The owner tapped "Share and allow": allow this person as soon as sharing starts (-1 = none). */
+    volatile int allowAfterShare = -1;
+
+    @Override
+    public void onFleet(int gapMs) {
+        fleetGap = Math.max(250, Math.min(gapMs, 5000));
+        mode = "Kindesk Fleet";
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    /** Asks every phone in the meeting that I do not control yet. Each owner still taps Allow. */
+    int requestControlAll() {
+        int n = 0;
+        for (Room.Person p : people) {
+            if (p.id == myId || !p.isPhone() || controlling.contains(p.id)) continue;
+            client.requestControl(p.id);
+            n++;
+        }
+        return n;
+    }
+
+    /** The phones an action goes to: the one I am looking at, or all of them when "same tap on all" is on. */
+    private java.util.List<Integer> targets(int targetId) {
+        java.util.List<Integer> list = new java.util.ArrayList<>();
+        if (!controlling.contains(targetId)) return list;
+        list.add(targetId);
+        if (mirrorAll) {
+            for (Integer id : controlling) {
+                if (id != targetId) list.add(id);
+            }
+        }
+        return list;
     }
 
     void setCameraOn(boolean on) {
@@ -337,9 +402,7 @@ final class MeetingSession implements RoomClient.Listener {
 
     /** A tap on a computer I am allowed to control becomes a left click there. */
     void tap(int targetId, float x, float y) {
-        if (controlling.contains(targetId)) {
-            client.sendInput(targetId, new Room.Input(Room.IN_CLICK, x, y, 1));
-        }
+        for (int id : targets(targetId)) client.sendInput(id, new Room.Input(Room.IN_CLICK, x, y, id == targetId ? 1 : 2));
     }
 
     /** Which home-screen module started this session (shown as the screen title). */
@@ -789,6 +852,12 @@ final class MeetingSession implements RoomClient.Listener {
     @Override
     public void onControlRequest(int fromId) {
         String name = nameOf(fromId);
+        if (!sharing && RemoteControlService.isOn(app) && RemoteControlService.instance != null && ui != null) {
+            // One step for the owner: share the screen and allow, from the same question.
+            pendingControlFrom = fromId;
+            ui.askShareAndAllow(fromId, name);
+            return;
+        }
         if (!sharing) {
             client.replyControl(fromId, false);
             extras(name + " asked to control this phone. Share your screen first, then they can ask again.");
@@ -913,23 +982,26 @@ final class MeetingSession implements RoomClient.Listener {
 
     /** Touches on a controlled screen: down, move and up become taps, swipes and long presses there. */
     void pointer(int targetId, byte action, float x, float y) {
-        if (controlling.contains(targetId)) client.sendInput(targetId, new Room.Input(action, x, y, 1));
+        // code 1 = the phone I am looking at (it speeds up its pictures); 2 = a copy for the rest of the fleet
+        for (int id : targets(targetId)) client.sendInput(id, new Room.Input(action, x, y, id == targetId ? 1 : 2));
     }
 
     /** Back, Home, Recent apps or Notifications on a controlled phone. */
     void phoneButton(int targetId, int code) {
-        if (controlling.contains(targetId)) client.sendInput(targetId, new Room.Input(Room.IN_GLOBAL, 0, 0, code));
+        for (int id : targets(targetId)) client.sendInput(id, new Room.Input(Room.IN_GLOBAL, 0, 0, code));
     }
 
     /** Types text into the box that has focus on a controlled phone (or a PC). */
     void typeText(int targetId, String text, boolean enter) {
-        if (!controlling.contains(targetId) || text == null) return;
-        text.codePoints().limit(500).forEach(cp -> client.sendInput(targetId, new Room.Input(Room.IN_CHAR, 0, 0, cp)));
-        if (enter) client.sendInput(targetId, new Room.Input(Room.IN_CHAR, 0, 0, 10));
+        if (text == null) return;
+        for (int id : targets(targetId)) {
+            text.codePoints().limit(500).forEach(cp -> client.sendInput(id, new Room.Input(Room.IN_CHAR, 0, 0, cp)));
+            if (enter) client.sendInput(id, new Room.Input(Room.IN_CHAR, 0, 0, 10));
+        }
     }
 
     void deleteChar(int targetId) {
-        if (controlling.contains(targetId)) client.sendInput(targetId, new Room.Input(Room.IN_CHAR, 0, 0, 8));
+        for (int id : targets(targetId)) client.sendInput(id, new Room.Input(Room.IN_CHAR, 0, 0, 8));
     }
 
     @Override
@@ -950,6 +1022,9 @@ final class MeetingSession implements RoomClient.Listener {
     public void onInput(int fromId, Room.Input input) {
         // Only the one person the owner allowed; the hub also checks this.
         if (fromId != controlledBy) return;
+        if (input.code == 1 && input.action != Room.IN_GLOBAL && input.action != Room.IN_CHAR) {
+            fleetBoostUntil = System.currentTimeMillis() + 4000; // the controller is looking at this phone
+        }
         RemoteControlService svc = RemoteControlService.instance;
         if (svc != null) svc.input(input);
     }

@@ -152,6 +152,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     static final String EXTRA_VIEW_CODE = "view_code";
     /** "New meeting" on the home screen: start one straight away and offer the invite. */
     static final String EXTRA_NEW_MEETING = "new_meeting";
+    /** Kindesk Fleet: control many phones from this one. */
+    static final String EXTRA_FLEET = "fleet";
+    private boolean pendingFleet;
     private String pendingHelpCode;
     private String pendingHelpWith;
     private String pendingViewCode;
@@ -188,7 +191,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         }
         // Another home-screen module was tapped while a session is running: do not just
         // show the old screen again, ask to leave it so the new module can start.
-        if (pendingGetHelp || pendingShareScreen || pendingViewPhone || pendingViewCode != null || pendingNew) {
+        if (pendingGetHelp || pendingShareScreen || pendingViewPhone || pendingViewCode != null || pendingNew || pendingFleet) {
             MeetingSession s = MeetingSession.current;
             s.ui = this;
             new AlertDialog.Builder(this)
@@ -207,6 +210,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                         pendingViewPhone = false;
                         pendingViewCode = null;
                         pendingNew = false;
+                        pendingFleet = false;
                         pendingHelpCode = null;
                         showMeeting();
                     })
@@ -253,6 +257,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         if (intent.getBooleanExtra(EXTRA_NEW_MEETING, false)) {
             pendingNew = true;
             intent.removeExtra(EXTRA_NEW_MEETING);
+        }
+        if (intent.getBooleanExtra(EXTRA_FLEET, false)) {
+            pendingFleet = true;
+            intent.removeExtra(EXTRA_FLEET);
         }
         String after = intent.getStringExtra(EXTRA_AFTER_CONTROL);
         if (after != null) {
@@ -421,6 +429,26 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             pendingViewCode = null;
             autoFocusShared = true;
             joinFrom(nameOrPhone(), vc);
+            return;
+        }
+        if (pendingFleet) {
+            pendingFleet = false;
+            try {
+                MeetingSession s = MeetingSession.hostFleet(this, nameOrPhone(), savedServer());
+                s.ui = this;
+                showMeeting();
+                new AlertDialog.Builder(this)
+                        .setTitle(Lang.t("Kindesk Fleet is ready"))
+                        .setMessage(Lang.t("Control many phones from this one:\n\n1. Send the code or link to every phone.\n"
+                                + "2. On each phone: open Kindesk, tap Join with code.\n3. Here: More → Control all phones.\n"
+                                + "4. Each phone taps Share and allow (once).\n5. More → Same tap on all phones. Now every tap, "
+                                + "swipe and text you do on one phone happens on all of them.\n\nWorks best when all phones "
+                                + "are the same model and on the same screen."))
+                        .setPositiveButton(Lang.t("Send code"), (d, w) -> shareInvite(s))
+                        .show();
+            } catch (IOException e) {
+                Toast.makeText(this, "Could not start Kindesk Fleet on this phone.", Toast.LENGTH_LONG).show();
+            }
             return;
         }
         if (pendingNew) {
@@ -609,6 +637,31 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 })
                 .setNegativeButton(Lang.t("Not now"), null)
                 .show());
+    }
+
+    @Override
+    public void askShareAndAllow(int fromId, String name) {
+        runOnUiThread(() -> {
+            MeetingSession s = MeetingSession.current;
+            if (s == null) return;
+            new AlertDialog.Builder(this)
+                    .setTitle(Lang.t("{name} wants to control this phone", name))
+                    .setMessage(Lang.t("Tap Share and allow. Android will ask once to start sharing: tap Start now. Then "
+                            + "{name} can see your screen and tap, swipe and type on it. A red bar with Stop stays on top.\n\n"
+                            + "\u26A0 Never allow someone who called you saying they are from a bank, police, a courier, a "
+                            + "phone company or the government. That is a scam.\n\nBanking, UPI and password screens stay "
+                            + "hidden from them.", name))
+                    .setNegativeButton(Lang.t("Don't allow"), (x, w) -> {
+                        s.allowAfterShare = -1;
+                        s.refuseControl(fromId);
+                    })
+                    .setPositiveButton(Lang.t("Share and allow"), (x, w) -> {
+                        s.allowAfterShare = fromId;
+                        toggleShare();
+                    })
+                    .setCancelable(false)
+                    .show();
+        });
     }
 
     @Override
@@ -1553,7 +1606,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         boolean inControl = s.controlling.contains(p.id);
         focusControl.setVisibility(controllable ? View.VISIBLE : View.GONE);
         focusControl.setText(Lang.t(inControl ? "Stop control" : "Control"));
-        focusTitle.setText(p.name + (inControl ? (p.isPhone() ? "\nTap, swipe and type" : "\nTap the screen to click") : ""));
+        String how = p.isPhone() ? (s.mirrorAll && s.controlling.size() > 1
+                ? "\nSame tap on all " + s.controlling.size() + " phones" : "\nTap, swipe and type") : "\nTap the screen to click";
+        focusTitle.setText(p.name + (inControl ? how : ""));
         if (phoneKeys != null) phoneKeys.setVisibility(inControl && p.isPhone() ? View.VISIBLE : View.GONE);
     }
 
