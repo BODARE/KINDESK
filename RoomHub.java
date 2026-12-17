@@ -567,7 +567,12 @@ final class RoomHub implements RelayLink.HostListener {
                         if (old != null) old.send(sealer.seal(Room.CONTROL_END, Room.intBytes(from.id)));
                     }
                 }
-                requester.send(sealer.seal(Room.CONTROL_REPLY, Room.intAndFlag(from.id, ok)));
+                byte[] reply = Room.intAndFlag(from.id, ok);
+                if (body.length >= 6) { // the access level the owner chose
+                    reply = java.util.Arrays.copyOf(reply, reply.length + 1);
+                    reply[reply.length - 1] = body[5];
+                }
+                requester.send(sealer.seal(Room.CONTROL_REPLY, reply));
                 break;
             }
             case Room.INPUT: {

@@ -336,6 +336,17 @@ final class MeetingSession implements RoomClient.Listener {
     volatile int allowAfterShare = -1;
 
     @Override
+    public void onControlAccess(int targetId, byte access) {
+        Byte before = accessTo.put(targetId, access);
+        Ui u = ui;
+        if (u != null) {
+            if (before != null && before != access) u.toast(nameOf(targetId) + " changed your access: " + accessName(access));
+            else if (access != Room.ACCESS_FULL) u.toast(nameOf(targetId) + " allowed: " + accessName(access));
+            u.refresh();
+        }
+    }
+
+    @Override
     public void onFleet(int gapMs) {
         fleetGap = Math.max(250, Math.min(gapMs, 5000));
         mode = "Kindesk Fleet";
@@ -885,6 +896,33 @@ final class MeetingSession implements RoomClient.Listener {
     volatile int pendingControlFrom = -1;
 
     /** The owner tapped Allow. */
+    /** How much the person controlling this phone may do (Room.ACCESS_), chosen by the owner. */
+    volatile byte myAccess = Room.ACCESS_FULL;
+    /** On the helper: what each owner allowed me (target id -> Room.ACCESS_). */
+    final java.util.Map<Integer, Byte> accessTo = new ConcurrentHashMap<>();
+
+    static String accessName(byte a) {
+        return a == Room.ACCESS_VIEW ? "Watch only" : a == Room.ACCESS_TAP ? "Tap and swipe only" : "Full control";
+    }
+
+    void allowControl(int fromId, byte access) {
+        myAccess = access;
+        allowControl(fromId);
+    }
+
+    /** The owner changes the access level while being helped. */
+    void changeAccess(byte access) {
+        myAccess = access;
+        int id = controlledBy;
+        if (id >= 0) client.replyControl(id, true, access);
+        RemoteControlService svc = RemoteControlService.instance;
+        if (svc != null && controlledByName != null) svc.showBar(controlledByName);
+        MeetingLog l = log;
+        if (l != null) l.event("Changed access to: " + accessName(access));
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
     void allowControl(int fromId) {
         if (pendingControlFrom != fromId || person(fromId) == null) return;
         pendingControlFrom = -1;
@@ -897,10 +935,10 @@ final class MeetingSession implements RoomClient.Listener {
         if (before >= 0 && before != fromId) client.endControl(before); // one helper at a time
         controlledBy = fromId;
         controlledByName = nameOf(fromId);
-        client.replyControl(fromId, true);
+        client.replyControl(fromId, true, myAccess);
         svc.showBar(controlledByName);
         MeetingLog l = log;
-        if (l != null) l.event("Allowed " + controlledByName + " to control this phone");
+        if (l != null) l.event("Allowed " + controlledByName + " to control this phone (" + accessName(myAccess) + ")");
         Ui u = ui;
         if (u != null) u.refresh();
     }
@@ -1009,6 +1047,7 @@ final class MeetingSession implements RoomClient.Listener {
         Room.Person p = person(targetId);
         String who = p != null ? p.name : "The computer";
         if (allowed) controlling.add(targetId);
+        else accessTo.remove(targetId);
         Ui u = ui;
         if (u != null) {
             u.toast(allowed ? "You can now control " + who + (p != null && p.isPhone()
@@ -1022,6 +1061,13 @@ final class MeetingSession implements RoomClient.Listener {
     public void onInput(int fromId, Room.Input input) {
         // Only the one person the owner allowed; the hub also checks this.
         if (fromId != controlledBy) return;
+        byte access = myAccess;
+        if (access == Room.ACCESS_VIEW) return; // watch only
+        if (access == Room.ACCESS_TAP && (input.action == Room.IN_CHAR || input.action == Room.IN_KEY_DOWN
+                || input.action == Room.IN_KEY_UP
+                || (input.action == Room.IN_GLOBAL && input.code == Room.GLOBAL_NOTIFICATIONS))) {
+            return; // tap and swipe only: no typing, no notification shade
+        }
         if (input.code == 1 && input.action != Room.IN_GLOBAL && input.action != Room.IN_CHAR) {
             fleetBoostUntil = System.currentTimeMillis() + 4000; // the controller is looking at this phone
         }

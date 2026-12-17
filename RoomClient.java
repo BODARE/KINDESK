@@ -43,6 +43,10 @@ final class RoomClient {
         default void onChat(int fromId, int targetId, String text) {
         }
 
+        /** The owner of {@code targetId} chose how much I may do there (Room.ACCESS_). */
+        default void onControlAccess(int targetId, byte access) {
+        }
+
         /** This device joined a Kindesk Fleet: send screen pictures at most every {@code gapMs} while idle. */
         default void onFleet(int gapMs) {
         }
@@ -179,6 +183,7 @@ final class RoomClient {
                         break;
                     case Room.CONTROL_REPLY:
                         listener.onControlReply(Room.readInt(body), Room.readFlag(body, 4));
+                        if (body.length >= 6 && Room.readFlag(body, 4)) listener.onControlAccess(Room.readInt(body), body[5]);
                         break;
                     case Room.INPUT: {
                         Room.Input in = Room.decodeInput(body);
@@ -390,6 +395,14 @@ final class RoomClient {
 
     void replyControl(int requesterId, boolean allow) {
         enqueue(Room.CONTROL_REPLY, Room.intAndFlag(requesterId, allow));
+    }
+
+    /** Allow with an access level (Room.ACCESS_): watch only, tap and swipe, or full control. */
+    void replyControl(int requesterId, boolean allow, byte access) {
+        byte[] b = Room.intAndFlag(requesterId, allow);
+        b = java.util.Arrays.copyOf(b, b.length + 1);
+        b[b.length - 1] = access;
+        enqueue(Room.CONTROL_REPLY, b);
     }
 
     void sendInput(int targetId, Room.Input input) {
