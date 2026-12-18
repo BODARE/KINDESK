@@ -1178,6 +1178,63 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         mirror.addView(sw);
         col.addView(mirror, Ui.wide(this, 12));
 
+        // How "same tap" works: by the button's name (any phones) or the exact spot (same models)
+        LinearLayout modes = new LinearLayout(this);
+        String[][] mt2 = {{Lang.t("Smart"), Lang.t("Same button by its name. Any phone models.")},
+                {Lang.t("Exact spot"), Lang.t("Same place on the screen. Same model phones only.")}};
+        for (int i = 0; i < 2; i++) {
+            final boolean smart = i == 0;
+            boolean on = s.smartMirror == smart;
+            LinearLayout m = new LinearLayout(this);
+            m.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable mg = new GradientDrawable();
+            mg.setColor(on ? 0xFFE0EAFB : 0xFFFFFFFF);
+            mg.setCornerRadius(Ui.dp(this, 14));
+            mg.setStroke(Ui.dp(this, on ? 2 : 1), on ? FLEET_BLUE : 0xFFE4E1F2);
+            m.setBackground(mg);
+            m.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+            m.addView(Ui.text(this, (on ? "\u25C9 " : "\u25CB ") + mt2[i][0], 14, on ? FLEET_BLUE : Ui.INK, true));
+            m.addView(Ui.text(this, mt2[i][1], 11, Ui.MUTED, false), Ui.wide(this, 2));
+            m.setClickable(true);
+            m.setOnClickListener(v -> {
+                s.smartMirror = smart;
+                showMeeting();
+            });
+            LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i == 1) ml.leftMargin = Ui.dp(this, 8);
+            modes.addView(m, ml);
+        }
+        col.addView(modes, Ui.wide(this, 8));
+
+        // Fleet actions: one tap, every allowed phone, found by name (works on different phones)
+        if (allowed >= 1) {
+            LinearLayout acts = Ui.box(this);
+            acts.addView(Ui.text(this, Lang.t("Do on all phones"), 16, Ui.INK, true));
+            if (!s.lastFleetAction.isEmpty()) {
+                int missed = s.fleetMiss.size();
+                acts.addView(Ui.text(this, Lang.t("Last") + ": " + s.lastFleetAction + (missed > 0
+                        ? " · " + Lang.t("not found on {name} phones", String.valueOf(missed)) : " · \u2713"), 12,
+                        missed > 0 ? 0xFFB42318 : 0xFF0B6B62, true), Ui.wide(this, 2));
+            }
+            String[] an = {Lang.t("Tap a button"), Lang.t("Open an app"), Lang.t("Open a link"), Lang.t("Type"),
+                    Lang.t("Home"), Lang.t("Back")};
+            LinearLayout arow = null;
+            for (int i = 0; i < an.length; i++) {
+                if (i % 3 == 0) {
+                    arow = new LinearLayout(this);
+                    acts.addView(arow, Ui.wide(this, 8));
+                }
+                final int which = i;
+                Button b = Ui.button(this, an[i], false);
+                b.setTextSize(13);
+                b.setOnClickListener(v -> fleetAction(s, which));
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1f);
+                if (i % 3 != 0) bl.leftMargin = Ui.dp(this, 6);
+                arow.addView(b, bl);
+            }
+            col.addView(acts, Ui.wide(this, 12));
+        }
+
         // The phones
         col.addView(Ui.text(this, Lang.t("Phones") + " (" + phones.size() + ")", 17, Ui.INK, true), Ui.wide(this, 18));
         if (phones.isEmpty()) {
@@ -1224,6 +1281,101 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(fleetBar(s, true));
         shownPeopleKey = peopleKey(s);
+        shownFleetKey = fleetKey(s);
+    }
+
+    private String shownFleetKey = "";
+
+    /** What the Fleet room shows besides people: each phone's app, misses and the last action. */
+    private static String fleetKey(MeetingSession s) {
+        StringBuilder b = new StringBuilder(s.lastFleetAction).append('|').append(s.smartMirror).append('|');
+        b.append(s.fleetMiss).append('|');
+        for (Map.Entry<Integer, String[]> e : s.fleetStates.entrySet()) {
+            b.append(e.getKey()).append('=').append(e.getValue().length > 0 ? e.getValue()[0] : "").append(',');
+        }
+        return b.toString();
+    }
+
+    /** The "Do on all phones" buttons. */
+    private void fleetAction(MeetingSession s, int which) {
+        switch (which) {
+            case 0: {
+                EditText box = Ui.input(this, Lang.t("Button name, e.g. Install, Next, Allow"), InputType.TYPE_CLASS_TEXT);
+                new AlertDialog.Builder(this)
+                        .setTitle(Lang.t("Tap a button on all phones"))
+                        .setMessage(Lang.t("Type the words written on the button, as you see them on a phone."))
+                        .setView(box)
+                        .setNegativeButton(Lang.t("Cancel"), null)
+                        .setPositiveButton(Lang.t("Tap on all"), (d, w) -> s.fleetCommandAll("click",
+                                box.getText().toString().trim()))
+                        .show();
+                break;
+            }
+            case 1: {
+                String[] names = {"Play Store", "WhatsApp", "YouTube", "Chrome", "Settings",
+                        Lang.t("Other (paste a Play Store link)")};
+                String[] pkgs = {"com.android.vending", "com.whatsapp", "com.google.android.youtube", "com.android.chrome",
+                        "com.android.settings", null};
+                new AlertDialog.Builder(this).setTitle(Lang.t("Open an app on all phones")).setItems(names, (d, w) -> {
+                    if (pkgs[w] != null) {
+                        s.fleetCommandAll("app", pkgs[w]);
+                        return;
+                    }
+                    EditText box = Ui.input(this, "https://play.google.com/store/apps/details?id=…", InputType.TYPE_CLASS_TEXT
+                            | InputType.TYPE_TEXT_VARIATION_URI);
+                    new AlertDialog.Builder(this)
+                            .setTitle(Lang.t("Play Store link of the app"))
+                            .setMessage(Lang.t("Phones that have the app open it; the others open its Play Store page, "
+                                    + "where you can tap Install on all."))
+                            .setView(box)
+                            .setNegativeButton(Lang.t("Cancel"), null)
+                            .setPositiveButton(Lang.t("Open on all"), (d2, w2) -> {
+                                String t = box.getText().toString().trim();
+                                int at = t.indexOf("id=");
+                                String id = at >= 0 ? t.substring(at + 3).split("[&?#/ ]")[0] : t;
+                                if (id.matches("[A-Za-z0-9_.]{3,}")) s.fleetCommandAll("app", id);
+                                else Toast.makeText(this, Lang.t("That is not a Play Store app link."), Toast.LENGTH_LONG).show();
+                            })
+                            .show();
+                }).show();
+                break;
+            }
+            case 2: {
+                EditText box = Ui.input(this, "https://", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+                new AlertDialog.Builder(this)
+                        .setTitle(Lang.t("Open a link on all phones"))
+                        .setView(box)
+                        .setNegativeButton(Lang.t("Cancel"), null)
+                        .setPositiveButton(Lang.t("Open on all"), (d, w) -> {
+                            String u = box.getText().toString().trim();
+                            if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://" + u;
+                            s.fleetCommandAll("url", u);
+                        })
+                        .show();
+                break;
+            }
+            case 3: {
+                EditText box = Ui.input(this, Lang.t("Text to type"), InputType.TYPE_CLASS_TEXT);
+                new AlertDialog.Builder(this)
+                        .setTitle(Lang.t("Type on all phones"))
+                        .setMessage(Lang.t("First tap the box on the phones (Tap a button, or tap it in a phone's screen)."))
+                        .setView(box)
+                        .setNegativeButton(Lang.t("Cancel"), null)
+                        .setNeutralButton(Lang.t("Type + Enter"), (d, w) -> {
+                            s.fleetCommandAll("type", box.getText().toString());
+                            s.fleetAll(-1, "enter", "");
+                        })
+                        .setPositiveButton(Lang.t("Type"), (d, w) -> s.fleetCommandAll("type", box.getText().toString()))
+                        .show();
+                break;
+            }
+            case 4:
+                s.fleetCommandAll("home", "");
+                break;
+            default:
+                s.fleetCommandAll("back", "");
+                break;
+        }
     }
 
     private LinearLayout.LayoutParams fleetCell(boolean gap) {
@@ -1280,6 +1432,22 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         LinearLayout sr = new LinearLayout(this);
         sr.addView(state);
         t.addView(sr);
+        String[] fs = s.fleetStates.get(p.id);
+        if (fs != null && fs.length > 0 && !fs[0].isEmpty()) {
+            TextView app = Ui.text(this, fs[0], 11, Ui.MUTED, false);
+            app.setSingleLine(true);
+            app.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            app.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), 0, 0);
+            t.addView(app);
+        }
+        String miss = s.fleetMiss.get(p.id);
+        if (miss != null) {
+            TextView mv = Ui.text(this, Lang.t("Not found") + ": " + miss, 11, 0xFFB42318, true);
+            mv.setSingleLine(true);
+            mv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            mv.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), 0, 0);
+            t.addView(mv);
+        }
         t.setClickable(true);
         t.setOnClickListener(v -> {
             if (!on && !s.askedControl.contains(p.id)) {
@@ -2502,7 +2670,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         boolean in = s.controlling.contains(p.id);
         Byte level = s.accessTo.get(p.id);
         String what = !in ? Lang.t("Watching") : Lang.t(MeetingSession.accessName(level == null ? Room.ACCESS_FULL : level));
-        if (in && s.mirrorAll && s.controlling.size() > 1) what = Lang.t("Same tap on all phones");
+        if (in && s.mirrorAll && s.controlling.size() > 1) {
+            what = (s.smartMirror ? Lang.t("Smart") : Lang.t("Exact spot")) + " · " + Lang.t("Same tap on all phones");
+        }
         remoteStatus.setText((in ? "\u25CF " : "") + p.name + " · " + what);
         if (remoteWait != null) remoteWait.setVisibility(in ? View.GONE : View.VISIBLE);
     }
@@ -2772,6 +2942,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 if (focusId >= 0) showFocus(focusId);
                 else showMeeting();
             }
+            if (focusId < 0 && isFleetControl(s) && !fleetKey(s).equals(shownFleetKey)) showMeeting();
             maybeAutoFocus(s);
             refreshButtons(s);
             updateCount(s);

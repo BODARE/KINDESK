@@ -297,6 +297,20 @@ final class Lang {
         put("The controller can only watch for now", "अभी कंट्रोल करने वाला सिर्फ़ देख सकता है", "सध्या नियंत्रक फक्त पाहू शकतो");
         put("You trusted this Fleet for this session.", "आपने इस सत्र के लिए इस Fleet पर भरोसा किया।",
                 "तुम्ही या सत्रासाठी या Fleet वर विश्वास ठेवला.");
+        put("Smart", "स्मार्ट", "स्मार्ट");
+        put("Same button by its name. Any phone models.", "नाम से वही बटन। किसी भी मॉडल के फ़ोन।",
+                "नावाने तेच बटण. कोणत्याही मॉडेलचे फोन.");
+        put("Exact spot", "बिल्कुल वही जगह", "अगदी तीच जागा");
+        put("Same place on the screen. Same model phones only.", "स्क्रीन पर वही जगह। सिर्फ़ एक जैसे मॉडल के फ़ोन।",
+                "स्क्रीनवर तीच जागा. फक्त एकाच मॉडेलचे फोन.");
+        put("Do on all phones", "सभी फ़ोन पर करें", "सर्व फोनवर करा");
+        put("Tap a button", "बटन दबाएँ", "बटण दाबा");
+        put("Open an app", "ऐप खोलें", "ॲप उघडा");
+        put("Open a link", "लिंक खोलें", "लिंक उघडा");
+        put("Type", "टाइप करें", "टाइप करा");
+        put("Not found", "नहीं मिला", "सापडले नाही");
+        put("Tap on all", "सभी पर दबाएँ", "सर्वांवर दाबा");
+        put("Open on all", "सभी पर खोलें", "सर्वांवर उघडा");
         put("Share & See", "दिखाएँ और देखें", "दाखवा आणि पाहा");
         put("Show my screen", "मेरी स्क्रीन दिखाएँ", "माझी स्क्रीन दाखवा");
         put("See a screen", "स्क्रीन देखें", "स्क्रीन पाहा");
