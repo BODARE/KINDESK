@@ -53,6 +53,13 @@ final class Circle {
         return c.getSharedPreferences("kindesk", Context.MODE_PRIVATE);
     }
 
+    /** True if this room code is the private code of someone in this phone's circle. */
+    static boolean isCircleCode(Context c, String code) {
+        if (code == null) return false;
+        for (Person p : load(c)) if (code.equals(p.code)) return true;
+        return false;
+    }
+
     static List<Person> load(Context c) {
         List<Person> out = new ArrayList<>();
         String raw = prefs(c).getString("circle", "");

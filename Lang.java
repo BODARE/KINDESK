@@ -281,6 +281,17 @@ final class Lang {
                 "एकाच वेळी अनेक फोन? Kindesk Fleet वापरा.");
         put("Who do you want to help?", "आप किसकी मदद करना चाहते हैं?", "तुम्हाला कोणाला मदत करायची आहे?");
         put("Someone else (type their code)", "कोई और (उनका कोड टाइप करें)", "दुसरे कोणी (त्यांचा कोड टाइप करा)");
+        put("Hang up first", "पहले कॉल काटें", "आधी कॉल बंद करा");
+        put("\u26A0 You are on a phone call. Scammers call and ask people to allow control. Hang up first. If this is really your family, talk inside Kindesk instead.",
+                "\u26A0 आप फ़ोन कॉल पर हैं। ठग कॉल करके कंट्रोल की अनुमति माँगते हैं। पहले कॉल काटें। अगर सच में आपका परिवार है, तो Kindesk के अंदर ही बात करें।",
+                "\u26A0 तुम्ही फोन कॉलवर आहात. फसवणूक करणारे कॉल करून नियंत्रणाची परवानगी मागतात. आधी कॉल बंद करा. खरंच तुमचं कुटुंब असेल, तर Kindesk मध्येच बोला.");
+        put("This person is not in your circle, so they can only watch. To let them tap and type, add them to your circle first.",
+                "यह व्यक्ति आपके सर्कल में नहीं है, इसलिए वे सिर्फ़ देख सकते हैं। टैप और टाइप करने देने के लिए पहले उन्हें सर्कल में जोड़ें।",
+                "ही व्यक्ती तुमच्या वर्तुळात नाही, म्हणून ती फक्त पाहू शकते. टॅप आणि टाइप करू देण्यासाठी आधी तिला वर्तुळात जोडा.");
+        put("Let people outside my circle control this phone", "सर्कल के बाहर के लोगों को इस फ़ोन का कंट्रोल दें",
+                "वर्तुळाबाहेरील लोकांना हा फोन नियंत्रित करू द्या");
+        put("Are you sure?", "क्या आप पक्का चाहते हैं?", "तुम्हाला खात्री आहे?");
+        put("Keep it off", "बंद ही रखें", "बंदच ठेवा");
         put("Share & See", "दिखाएँ और देखें", "दाखवा आणि पाहा");
         put("Show my screen", "मेरी स्क्रीन दिखाएँ", "माझी स्क्रीन दाखवा");
         put("See a screen", "स्क्रीन देखें", "स्क्रीन पाहा");
