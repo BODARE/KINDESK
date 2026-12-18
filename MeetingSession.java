@@ -949,8 +949,11 @@ final class MeetingSession implements RoomClient.Listener {
      * unless the owner switched on control from outside the circle. Everyone else may only watch.
      */
     boolean trustedForControl() {
-        return Circle.isCircleCode(app, code) || Profile.outsideControl(app);
+        return Circle.isCircleCode(app, code) || Profile.outsideControl(app) || fleetTrusted;
     }
+
+    /** The owner trusted this Fleet (after their screen lock): for this session only, gone when it ends. */
+    volatile boolean fleetTrusted;
 
     /** A normal phone call is going on (the moment scammers ask people to allow control). */
     static boolean onPhoneCall(Context c) {

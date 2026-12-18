@@ -292,6 +292,11 @@ final class Lang {
                 "वर्तुळाबाहेरील लोकांना हा फोन नियंत्रित करू द्या");
         put("Are you sure?", "क्या आप पक्का चाहते हैं?", "तुम्हाला खात्री आहे?");
         put("Keep it off", "बंद ही रखें", "बंदच ठेवा");
+        put("Trust this Fleet", "इस Fleet पर भरोसा करें", "या Fleet वर विश्वास ठेवा");
+        put("Trust this Fleet?", "इस Fleet पर भरोसा करें?", "या Fleet वर विश्वास ठेवायचा?");
+        put("The controller can only watch for now", "अभी कंट्रोल करने वाला सिर्फ़ देख सकता है", "सध्या नियंत्रक फक्त पाहू शकतो");
+        put("You trusted this Fleet for this session.", "आपने इस सत्र के लिए इस Fleet पर भरोसा किया।",
+                "तुम्ही या सत्रासाठी या Fleet वर विश्वास ठेवला.");
         put("Share & See", "दिखाएँ और देखें", "दाखवा आणि पाहा");
         put("Show my screen", "मेरी स्क्रीन दिखाएँ", "माझी स्क्रीन दाखवा");
         put("See a screen", "स्क्रीन देखें", "स्क्रीन पाहा");
