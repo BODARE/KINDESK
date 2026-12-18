@@ -47,6 +47,14 @@ final class RoomClient {
         default void onControlAccess(int targetId, byte access) {
         }
 
+        /** On a phone I let someone control: a smart Fleet command from them. */
+        default void onFleetCommand(int fromId, String op, String arg) {
+        }
+
+        /** On the controller: what a phone in the Fleet shows now ({app, screen, event}). */
+        default void onFleetState(int fromId, String[] state) {
+        }
+
         /** This device joined a Kindesk Fleet: send screen pictures at most every {@code gapMs} while idle. */
         default void onFleet(int gapMs) {
         }
@@ -196,6 +204,18 @@ final class RoomClient {
                     case Room.FLEET:
                         if (body.length >= 4) listener.onFleet(Room.readInt(body));
                         break;
+                    case Room.FLEET_CMD:
+                    case Room.FLEET_STATE: {
+                        if (body.length < 4) break;
+                        String text = new String(body, 4, body.length - 4, StandardCharsets.UTF_8);
+                        String[] parts = text.split("\t", -1);
+                        if (m.type == Room.FLEET_CMD) {
+                            listener.onFleetCommand(Room.readInt(body), parts[0], parts.length > 1 ? parts[1] : "");
+                        } else {
+                            listener.onFleetState(Room.readInt(body), parts);
+                        }
+                        break;
+                    }
                     case Room.NOTICE:
                         notice = new String(body, StandardCharsets.UTF_8);
                         break;
@@ -407,6 +427,22 @@ final class RoomClient {
 
     void sendInput(int targetId, Room.Input input) {
         enqueue(Room.INPUT, Room.encodeInput(targetId, input));
+    }
+
+    void sendFleetCommand(int targetId, String op, String arg) {
+        byte[] t = (op + "\t" + (arg == null ? "" : arg.replace('\t', ' '))).getBytes(StandardCharsets.UTF_8);
+        enqueue(Room.FLEET_CMD, Room.withId(targetId, t));
+    }
+
+    void sendFleetState(String app, String screen, String event) {
+        String t = clip(app) + "\t" + clip(screen) + "\t" + clip(event);
+        enqueue(Room.FLEET_STATE, t.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String clip(String s) {
+        if (s == null) return "";
+        s = s.replace('\t', ' ').replace('\n', ' ').trim();
+        return s.length() > 80 ? s.substring(0, 80) : s;
     }
 
     void endControl(int otherId) {

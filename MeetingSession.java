@@ -1091,8 +1091,96 @@ final class MeetingSession implements RoomClient.Listener {
         return mirrorAll; // in a fleet the other phones may allow it, so still send; each phone checks for itself
     }
 
+    // ------------------------------------------------------------------ Kindesk Fleet, smart mode
+
+    /** Same tap on all, by the button's name (true: works on any phone) or by the exact spot (same models only). */
+    volatile boolean smartMirror = true;
+    /** On the controller: what each Fleet phone shows ({app, screen, event}). */
+    final Map<Integer, String[]> fleetStates = new ConcurrentHashMap<>();
+    /** On the controller: the last button a phone could not find, by phone. */
+    final Map<Integer, String> fleetMiss = new ConcurrentHashMap<>();
+    /** The last smart action sent to the Fleet, for the screen. */
+    volatile String lastFleetAction = "";
+    private volatile int leadId = -1;
+    private float downX;
+    private float downY;
+
+    /** Sends one smart command to every phone I control except {@code except}. */
+    void fleetAll(int except, String op, String arg) {
+        for (Integer id : controlling) {
+            if (id == except) continue;
+            Byte a = accessTo.get(id);
+            if (a != null && a == Room.ACCESS_VIEW) continue;
+            client.sendFleetCommand(id, op, arg);
+        }
+    }
+
+    /** A Fleet action from the controller's buttons: on every phone I control. */
+    void fleetCommandAll(String op, String arg) {
+        fleetMiss.clear();
+        lastFleetAction = op + (arg == null || arg.isEmpty() ? "" : ": " + arg);
+        fleetAll(-1, op, arg);
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    @Override
+    public void onFleetState(int fromId, String[] st) {
+        if (!controlling.contains(fromId)) return;
+        fleetStates.put(fromId, st);
+        String ev = st.length > 2 ? st[2] : "";
+        if (ev.startsWith("tap:") && mirrorAll && smartMirror && fromId == leadId) {
+            String label = ev.substring(4).trim();
+            if (!label.isEmpty()) {
+                fleetMiss.clear();
+                lastFleetAction = "Tapped \"" + label + "\"";
+                fleetAll(fromId, "click", label); // the same button, found by name, on every other phone
+            }
+        } else if (ev.startsWith("miss:")) {
+            fleetMiss.put(fromId, ev.substring(5));
+        } else if (ev.startsWith("done:")) {
+            fleetMiss.remove(fromId);
+        }
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    @Override
+    public void onFleetCommand(int fromId, String op, String arg) {
+        if (fromId != controlledBy) return; // only the person this owner allowed (the hub checks it too)
+        byte a = myAccess;
+        if (a == Room.ACCESS_VIEW) return;
+        if ("type".equals(op) && a != Room.ACCESS_FULL) return;
+        RemoteControlService svc = RemoteControlService.instance;
+        if (svc != null) svc.fleetCommand(op, arg);
+    }
+
+    /** On a Fleet phone that is being controlled: tell the controller what is on screen now. */
+    void reportFleetState(String app, String screen, String event) {
+        if (controlledBy < 0 || fleetGap <= 0) return;
+        client.sendFleetState(app, screen, event);
+    }
+
     void pointer(int targetId, byte action, float x, float y) {
         if (!accessAllows(targetId, false)) return;
+        if (mirrorAll && smartMirror && controlling.size() > 1) {
+            // Smart: only the phone on screen gets the finger; the others get the same button by its name
+            // (it reports what was tapped), or the same scroll.
+            leadId = targetId;
+            if (controlling.contains(targetId)) client.sendInput(targetId, new Room.Input(action, x, y, 1));
+            if (action == Room.IN_DOWN) {
+                downX = x;
+                downY = y;
+            } else if (action == Room.IN_UP) {
+                float dx = x - downX;
+                float dy = y - downY;
+                if (Math.abs(dy) > 0.10f && Math.abs(dy) >= Math.abs(dx)) {
+                    lastFleetAction = dy < 0 ? "Scrolled down" : "Scrolled up";
+                    fleetAll(targetId, "scroll", dy < 0 ? "down" : "up");
+                }
+            }
+            return;
+        }
         // code 1 = the phone I am looking at (it speeds up its pictures); 2 = a copy for the rest of the fleet
         for (int id : targets(targetId)) client.sendInput(id, new Room.Input(action, x, y, id == targetId ? 1 : 2));
     }

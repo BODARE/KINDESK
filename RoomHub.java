@@ -610,6 +610,26 @@ final class RoomHub implements RelayLink.HostListener {
                 }
                 break;
             }
+            case Room.FLEET_CMD: {
+                // Same rule as INPUT: only the person this phone allowed may send it commands.
+                if (body.length < 5 || body.length > 4096) break;
+                int targetId = Room.readInt(body);
+                Integer allowed = controlGrants.get(targetId);
+                if (allowed == null || allowed != from.id) break;
+                Member target = members.get(targetId);
+                if (target != null) {
+                    target.send(sealer.seal(Room.FLEET_CMD, Room.withId(from.id, body, 4, body.length - 4)));
+                }
+                break;
+            }
+            case Room.FLEET_STATE: {
+                // What a controlled phone shows now goes only to whoever controls it.
+                if (body.length > 512) break;
+                Integer ctl = controlGrants.get(from.id);
+                Member to = ctl == null ? null : members.get(ctl);
+                if (to != null) to.send(sealer.seal(Room.FLEET_STATE, Room.withId(from.id, body)));
+                break;
+            }
             case Room.CONTROL_END: {
                 if (body.length < 4) break;
                 int otherId = Room.readInt(body);

@@ -61,7 +61,11 @@ final class Room {
     static final byte ACCESS_TAP = 1;       // tap, swipe and Back/Home/Apps, no typing
     static final byte ACCESS_FULL = 2;      // everything, including typing (never into password boxes)
 
-    static final byte FLEET = 36;           // hub -> member (Kindesk Fleet): int slowest screen gap in ms, to save data
+    static final byte FLEET = 36;
+    // Kindesk Fleet, smart mode (works on phones of different models):
+    static final byte FLEET_CMD = 37;       // controller -> phone it controls: int target + UTF-8 "op\targ"
+                                            //   (click a button by its name, scroll, open a link or app, type)
+    static final byte FLEET_STATE = 38;     // phone -> controllers: UTF-8 "app\tscreen\tevent" (what it shows now)           // hub -> member (Kindesk Fleet): int slowest screen gap in ms, to save data
 
     // Host commands (HOST_CMD). Co-hosts may use all of them except HC_COHOST.
     static final byte HC_MUTE = 1;          // target

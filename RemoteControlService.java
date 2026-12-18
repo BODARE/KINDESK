@@ -3,6 +3,9 @@ package app.kindesk;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import java.util.List;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.os.Bundle;
@@ -95,6 +98,13 @@ public class RemoteControlService extends AccessibilityService {
         if (secret != privateScreen) {
             privateScreen = secret;
             main.post(this::updateBar);
+        }
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            MeetingSession s = MeetingSession.current;
+            if (s != null && s.fleetGap > 0) {
+                if (secret) s.reportFleetState("Private screen", "", "");
+                else s.reportFleetState(appName(pkg.toString()), joined(event.getText()), "");
+            }
         }
     }
 
@@ -219,6 +229,12 @@ public class RemoteControlService extends AccessibilityService {
                         stroke.lineTo(x, y);
                         long took = System.currentTimeMillis() - strokeStart;
                         boolean still = Math.hypot(x - firstX, y - firstY) < 12;
+                        MeetingSession fs = MeetingSession.current;
+                        if (still && in.code == 1 && fs != null && fs.fleetGap > 0) {
+                            // Kindesk Fleet, smart mode: say which button this was, so the controller can press
+                            // the button with the same name on phones of other models.
+                            fs.reportFleetState("", "", "tap:" + labelAt((int) firstX, (int) firstY));
+                        }
                         // A tap is short; holding still is a long press; anything else is a swipe or drag.
                         long duration = still ? (took > 450 ? 700 : 60) : Math.max(80, Math.min(took, 1500));
                         play(stroke, duration);
@@ -255,6 +271,203 @@ public class RemoteControlService extends AccessibilityService {
                     break;
             }
         });
+    }
+
+    // ------------------------------------------------------------------ Kindesk Fleet, smart mode
+
+    /** Runs one smart command from the controller: click a button by name, scroll, open a link or app, type. */
+    void fleetCommand(String op, String arg) {
+        main.post(() -> {
+            MeetingSession s = MeetingSession.current;
+            if (privateScreen) {
+                if (s != null) s.reportFleetState("Private screen", "", "miss:" + arg);
+                return;
+            }
+            boolean ok = true;
+            switch (op) {
+                case "click": {
+                    AccessibilityNodeInfo n = findByLabel(arg);
+                    while (n != null && !n.isClickable()) n = n.getParent();
+                    ok = n != null && n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    break;
+                }
+                case "scroll": {
+                    AccessibilityNodeInfo n = biggestScrollable();
+                    ok = n != null && n.performAction("down".equals(arg)
+                            ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+                    break;
+                }
+                case "url":
+                    ok = open(new Intent(Intent.ACTION_VIEW, Uri.parse(arg)));
+                    break;
+                case "app": {
+                    Intent launch = null;
+                    try {
+                        launch = getPackageManager().getLaunchIntentForPackage(arg);
+                    } catch (RuntimeException ignored) {
+                        // Not visible to us: use the Play Store page instead.
+                    }
+                    ok = open(launch != null ? launch
+                            : new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + arg)));
+                    break;
+                }
+                case "type":
+                    arg.codePoints().limit(300).forEach(this::type);
+                    break;
+                case "enter":
+                    type(10);
+                    break;
+                case "home":
+                    global(Room.GLOBAL_HOME);
+                    break;
+                case "back":
+                    global(Room.GLOBAL_BACK);
+                    break;
+                default:
+                    ok = false;
+                    break;
+            }
+            if (s != null) s.reportFleetState("", "", (ok ? "done:" : "miss:") + arg);
+        });
+    }
+
+    private boolean open(Intent i) {
+        try {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** The name of the button or text under a point on the screen (what a person would call it). */
+    private String labelAt(int x, int y) {
+        AccessibilityNodeInfo root;
+        try {
+            root = getRootInActiveWindow();
+        } catch (RuntimeException e) {
+            return "";
+        }
+        AccessibilityNodeInfo hit = deepestAt(root, x, y, 0);
+        for (AccessibilityNodeInfo n = hit; n != null; n = n.getParent()) {
+            String own = label(n);
+            if (!own.isEmpty()) return own;
+            if (n.isClickable()) {
+                String inside = firstText(n, 0);
+                if (!inside.isEmpty()) return inside;
+            }
+        }
+        return "";
+    }
+
+    private static AccessibilityNodeInfo deepestAt(AccessibilityNodeInfo n, int x, int y, int depth) {
+        if (n == null || depth > 30) return null;
+        android.graphics.Rect r = new android.graphics.Rect();
+        n.getBoundsInScreen(r);
+        if (!r.contains(x, y) || !n.isVisibleToUser()) return null;
+        for (int i = n.getChildCount() - 1; i >= 0; i--) {
+            AccessibilityNodeInfo hit = deepestAt(n.getChild(i), x, y, depth + 1);
+            if (hit != null) return hit;
+        }
+        return n;
+    }
+
+    private static String label(AccessibilityNodeInfo n) {
+        if (n == null || n.isPassword()) return "";
+        CharSequence t = n.getText();
+        if (t == null || t.toString().trim().isEmpty()) t = n.getContentDescription();
+        if (t == null) return "";
+        String s = t.toString().trim();
+        return s.length() > 60 ? "" : s; // long text is content, not a button name
+    }
+
+    private static String firstText(AccessibilityNodeInfo n, int depth) {
+        if (n == null || depth > 6) return "";
+        String own = label(n);
+        if (!own.isEmpty()) return own;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            String t = firstText(n.getChild(i), depth + 1);
+            if (!t.isEmpty()) return t;
+        }
+        return "";
+    }
+
+    /** Finds a visible button or text by its name: exact first (any case), else one that contains it. */
+    private AccessibilityNodeInfo findByLabel(String want) {
+        if (want == null || want.trim().isEmpty()) return null;
+        String w = want.trim().toLowerCase(java.util.Locale.ROOT);
+        AccessibilityNodeInfo root;
+        try {
+            root = getRootInActiveWindow();
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (root == null) return null;
+        AccessibilityNodeInfo partial = null;
+        java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+        q.add(root);
+        int seen = 0;
+        while (!q.isEmpty() && seen++ < 800) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            String l = label(n).toLowerCase(java.util.Locale.ROOT);
+            if (!l.isEmpty() && n.isVisibleToUser()) {
+                if (l.equals(w)) return n;
+                if (partial == null && l.contains(w)) partial = n;
+            }
+            for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
+        }
+        return partial;
+    }
+
+    private AccessibilityNodeInfo biggestScrollable() {
+        AccessibilityNodeInfo root;
+        try {
+            root = getRootInActiveWindow();
+        } catch (RuntimeException e) {
+            return null;
+        }
+        AccessibilityNodeInfo best = null;
+        long bestArea = 0;
+        java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+        if (root != null) q.add(root);
+        int seen = 0;
+        android.graphics.Rect r = new android.graphics.Rect();
+        while (!q.isEmpty() && seen++ < 800) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            if (n.isScrollable() && n.isVisibleToUser()) {
+                n.getBoundsInScreen(r);
+                long area = (long) r.width() * r.height();
+                if (area > bestArea) {
+                    bestArea = area;
+                    best = n;
+                }
+            }
+            for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
+        }
+        return best;
+    }
+
+    private String appName(String pkg) {
+        try {
+            return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception e) {
+            int dot = pkg.lastIndexOf('.');
+            return dot >= 0 ? pkg.substring(dot + 1) : pkg;
+        }
+    }
+
+    private static String joined(List<CharSequence> parts) {
+        if (parts == null || parts.isEmpty()) return "";
+        StringBuilder b = new StringBuilder();
+        for (CharSequence c : parts) {
+            if (c == null) continue;
+            if (b.length() > 0) b.append(' ');
+            b.append(c);
+        }
+        return b.toString();
     }
 
     private void play(Path path, long duration) {
