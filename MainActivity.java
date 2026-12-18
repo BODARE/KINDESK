@@ -580,29 +580,17 @@ public class MainActivity extends Activity {
         r1.addView(tile(Icon.SHARE, 0xFFB85F06, 0xFFFCEBD9, Lang.t("Share & See"), v -> showShareAndSee()), half(false));
         grid.addView(r1);
         LinearLayout r2 = new LinearLayout(this);
-        r2.addView(tile(Icon.CALENDAR, 0xFF0E8F84, 0xFFDDF6F3, Lang.t("Schedule"),
-                v -> startActivity(new Intent(this, PlannerActivity.class))), half(true));
-        r2.addView(tile(Icon.PEOPLE, 0xFF14112E, 0xFFE7E5F0, Lang.t("Kindesk Fleet"),
+        r2.addView(tile(Icon.HELP, 0xFF0B6B62, 0xFFDDF6F3, Lang.t("Remote help"), v -> showRemoteHelp()), half(true));
+        r2.addView(tile(Icon.PEOPLE, 0xFF1F55B5, 0xFFE0EAFB, Lang.t("Kindesk Fleet"),
                 v -> startActivity(new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_FLEET, true))),
                 half(false));
         grid.addView(r2, Ui.wide(this, 10));
+        LinearLayout r3 = new LinearLayout(this);
+        r3.addView(tile(Icon.CALENDAR, 0xFF5E5A78, 0xFFEDEBF5, Lang.t("Schedule"),
+                v -> startActivity(new Intent(this, PlannerActivity.class))),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        grid.addView(r3, Ui.wide(this, 10));
         col.addView(grid);
-
-        // The big "I need help" button
-        LinearLayout needHelp = new LinearLayout(this);
-        needHelp.setGravity(Gravity.CENTER);
-        needHelp.setBackground(round(Ui.TEAL, 18));
-        needHelp.setPadding(dp(14), dp(15), dp(14), dp(15));
-        needHelp.addView(new Icon(this, Icon.HELP, 0xFF06302C), new LinearLayout.LayoutParams(dp(22), dp(22)));
-        TextView nh = Ui.text(this, Lang.t("I need help on this phone"), 16, 0xFF06302C, true);
-        nh.setPadding(dp(10), 0, 0, 0);
-        needHelp.addView(nh);
-        needHelp.setClickable(true);
-        needHelp.setOnClickListener(v -> askForHelp());
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.setMargins(dp(18), dp(16), dp(18), 0);
-        col.addView(needHelp, nlp);
 
         TextView safe = Ui.centered(this, Lang.t("Nothing happens until you tap Allow. Banking screens stay hidden."),
                 12, Ui.MUTED, false);
@@ -760,6 +748,57 @@ public class MainActivity extends Activity {
     private void refresh() {
         if ("circle".equals(frame.getTag())) showCircle();
         else showHome();
+    }
+
+    /**
+     * Remote help, one phone with one phone, both sides in one place: get help on this phone (someone controls it
+     * after Allow), or give help (control their phone, full screen). Many phones at once is Kindesk Fleet.
+     */
+    private void showRemoteHelp() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(6), dp(18), dp(4));
+        final AlertDialog[] dialog = new AlertDialog[1];
+        box.addView(choiceCard(Icon.HELP, 0xFF0B6B62, 0xFFDDF6F3, Lang.t("Get help on this phone"),
+                Lang.t("Someone you trust sees your screen and can tap on it, only after you tap Allow."), v -> {
+                    dialog[0].dismiss();
+                    askForHelp();
+                }));
+        box.addView(choiceCard(Icon.VIEW, Ui.VIOLET, 0xFFECE4FC, Lang.t("Help someone"),
+                Lang.t("Their phone opens full screen on yours. Tap on it to help, like sitting next to them."), v -> {
+                    dialog[0].dismiss();
+                    askGiveHelp();
+                }), Ui.wide(this, 10));
+        TextView fleet = Ui.text(this, Lang.t("Many phones at once? Use Kindesk Fleet."), 12, Ui.MUTED, false);
+        fleet.setPadding(dp(4), dp(12), 0, 0);
+        box.addView(fleet);
+        dialog[0] = new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Remote help"))
+                .setView(box)
+                .setNegativeButton(Lang.t("Not now"), null)
+                .show();
+    }
+
+    /** Give help: a person from the circle (their private code), or anyone with the code they show. */
+    private void askGiveHelp() {
+        List<Circle.Person> circle = Circle.load(this);
+        String[] items = new String[circle.size() + 1];
+        for (int i = 0; i < circle.size(); i++) items[i] = circle.get(i).name;
+        items[circle.size()] = Lang.t("Someone else (type their code)");
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Who do you want to help?"))
+                .setItems(items, (d, which) -> {
+                    if (which < circle.size()) {
+                        Circle.Person p = circle.get(which);
+                        Circle.touch(this, p);
+                        startActivity(new Intent(this, MeetingActivity.class)
+                                .putExtra(MeetingActivity.EXTRA_VIEW_CODE, p.code));
+                    } else {
+                        startActivity(new Intent(this, MeetingActivity.class)
+                                .putExtra(MeetingActivity.EXTRA_VIEW_PHONE, true));
+                    }
+                })
+                .show();
     }
 
     /** Both sides of a screen share in one place: show my screen, or see someone's with their code. */
