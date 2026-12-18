@@ -642,6 +642,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     /** Three choices like a remote-desktop app: full control, tap and swipe only, or watch only. */
     private View accessPicker(byte[] chosen) {
+        MeetingSession ms = MeetingSession.current;
+        boolean trusted = ms == null || ms.trustedForControl();
+        if (!trusted) chosen[0] = Room.ACCESS_VIEW;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(this, 20);
@@ -664,11 +667,52 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             r.setOnCheckedChangeListener((b, on) -> {
                 if (on) chosen[0] = level;
             });
+            if (!trusted && level != Room.ACCESS_VIEW) {
+                r.setEnabled(false);
+                r.setAlpha(0.45f);
+            }
             g.addView(r);
             if (level == chosen[0]) r.setChecked(true);
         }
         box.addView(g);
+        if (!trusted) {
+            box.addView(Ui.text(this, Lang.t("This person is not in your circle, so they can only watch. To let them tap "
+                    + "and type, add them to your circle first."), 12, 0xFFB42318, true), Ui.wide(this, 6));
+        }
+        if (MeetingSession.onPhoneCall(this)) {
+            box.addView(callWarning(), Ui.wide(this, 8));
+        }
         return box;
+    }
+
+    /** The call guard's message: shown while a phone call is going on. */
+    private View callWarning() {
+        TextView w = Ui.text(this, Lang.t("\u26A0 You are on a phone call. Scammers call and ask people to allow control. "
+                + "Hang up first. If this is really your family, talk inside Kindesk instead."), 13, 0xFFFFFFFF, true);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFD92D20);
+        g.setCornerRadius(Ui.dp(this, 12));
+        w.setBackground(g);
+        w.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        return w;
+    }
+
+    /** Keeps the Allow button off during the countdown and during any phone call, checking every second. */
+    private void guardAllow(Button allow, String label, int countdown) {
+        if (allow == null) return;
+        long readyAt = System.currentTimeMillis() + countdown * 1000L;
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (!allow.isAttachedToWindow()) return;
+                long left = (readyAt - System.currentTimeMillis() + 999) / 1000;
+                boolean call = MeetingSession.onPhoneCall(MeetingActivity.this);
+                allow.setEnabled(!call && left <= 0);
+                allow.setText(call ? Lang.t("Hang up first") : left > 0 ? label + " (" + left + ")" : label);
+                allow.postDelayed(this, 1000);
+            }
+        };
+        tick.run();
     }
 
     /** While being helped: change how much the helper can do. */
@@ -688,7 +732,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             MeetingSession s = MeetingSession.current;
             if (s == null) return;
             byte[] chosen = {Room.ACCESS_FULL};
-            new AlertDialog.Builder(this)
+            AlertDialog sd = new AlertDialog.Builder(this)
                     .setTitle(Lang.t("{name} wants to control this phone", name))
                     .setMessage(Lang.t("Tap Share and allow. Android will ask once to start sharing: tap Start now. Then "
                             + "{name} can see your screen and tap, swipe and type on it. A red bar with Stop stays on top.\n\n"
@@ -708,6 +752,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                     })
                     .setCancelable(false)
                     .show();
+            guardAllow(sd.getButton(AlertDialog.BUTTON_POSITIVE), Lang.t("Share and allow"), 3);
         });
     }
 
@@ -734,19 +779,8 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                     })
                     .setCancelable(false)
                     .show();
-            // A short wait before Allow works, so nobody is rushed into it.
-            Button allow = d.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (allow != null) {
-                allow.setEnabled(false);
-                allow.setText(Lang.t("Allow") + " (3)");
-                for (int i = 1; i <= 3; i++) {
-                    final int left = 3 - i;
-                    allow.postDelayed(() -> {
-                        allow.setText(left == 0 ? Lang.t("Allow") : Lang.t("Allow") + " (" + left + ")");
-                        if (left == 0) allow.setEnabled(true);
-                    }, i * 1000L);
-                }
-            }
+            // A short wait before Allow works, so nobody is rushed into it; never during a phone call.
+            guardAllow(d.getButton(AlertDialog.BUTTON_POSITIVE), Lang.t("Allow"), 3);
         });
     }
 
@@ -1313,6 +1347,17 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 + "• Banking, UPI and password screens are never shown or touched.\n"
                 + "• Leaving the Fleet ends everything at once."), 13, Ui.MUTED, false), Ui.wide(this, 6));
         col.addView(tips);
+        if (!s.trustedForControl()) {
+            TextView note = Ui.text(this, Lang.t("Right now the controller can only watch this phone. For a shop, college or "
+                    + "Fleet phone, turn on Profile → Let people outside my circle control this phone."), 13,
+                    0xFF8A4705, true);
+            GradientDrawable ng = new GradientDrawable();
+            ng.setColor(0xFFFCEBD9);
+            ng.setCornerRadius(Ui.dp(this, 14));
+            note.setBackground(ng);
+            note.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+            col.addView(note, Ui.wide(this, 12));
+        }
         page.addView(col);
         scroll.addView(page);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));

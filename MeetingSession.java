@@ -936,13 +936,37 @@ final class MeetingSession implements RoomClient.Listener {
     }
 
     void allowControl(int fromId, byte access) {
-        myAccess = access;
+        if (onPhoneCall(app)) { // never during a phone call: that is how screen-sharing scams work
+            refuseControl(fromId);
+            return;
+        }
+        myAccess = trustedForControl() ? access : Room.ACCESS_VIEW;
         allowControl(fromId);
+    }
+
+    /**
+     * Only someone in this phone's circle (this room uses their private circle code) may tap or type here,
+     * unless the owner switched on control from outside the circle. Everyone else may only watch.
+     */
+    boolean trustedForControl() {
+        return Circle.isCircleCode(app, code) || Profile.outsideControl(app);
+    }
+
+    /** A normal phone call is going on (the moment scammers ask people to allow control). */
+    static boolean onPhoneCall(Context c) {
+        try {
+            AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            int m = am == null ? AudioManager.MODE_NORMAL : am.getMode();
+            return m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_RINGTONE || m == 4 || m == 5;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** The owner changes the access level while being helped. */
     void changeAccess(byte access) {
-        myAccess = access;
+        myAccess = trustedForControl() ? access : Room.ACCESS_VIEW;
+        access = myAccess;
         int id = controlledBy;
         if (id >= 0) client.replyControl(id, true, access);
         RemoteControlService svc = RemoteControlService.instance;

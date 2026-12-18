@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     private static final int REQ_PHOTO = 41;
     private static final int REQ_UNLOCK = 42;
     private static final int REQ_LOCK_ON = 43;
+    private static final int REQ_OUTSIDE_ON = 45;
     /** Kindesk was unlocked with the phone's screen lock in this run of the app. */
     private static boolean unlocked;
     private boolean signUpMode;
@@ -986,6 +987,26 @@ public class MainActivity extends Activity {
                     }
                     confirmWithLock(REQ_LOCK_ON);
                 }));
+        pr.addView(switchRow(Lang.t("Let people outside my circle control this phone"),
+                Lang.t("Off is safest: others can only watch. Turn on only for shop, college or Fleet phones."),
+                Profile.outsideControl(this), on -> {
+                    if (!on) {
+                        Profile.setOutsideControl(this, false);
+                        showProfile();
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle(Lang.t("Are you sure?"))
+                            .setMessage(Lang.t("Then anyone with a code you show could ask to tap and type on this phone. "
+                                    + "Scammers use exactly this. Keep it off on a family member's phone."))
+                            .setNegativeButton(Lang.t("Keep it off"), (d, w) -> showProfile())
+                            .setPositiveButton(Lang.t("Turn on"), (d, w) -> {
+                                if (Profile.phoneHasLock(this)) confirmWithLock(REQ_OUTSIDE_ON);
+                                else onActivityResult(REQ_OUTSIDE_ON, RESULT_OK, null);
+                            })
+                            .setCancelable(false)
+                            .show();
+                }));
         pr.addView(profileRow(Lang.t("App permissions (remote help, mic, camera)"), v -> showReady()));
         pr.addView(profileRow(Lang.t("How your data is kept safe"), v -> showDataSafety()));
         pr.addView(profileRow(Lang.t("Privacy policy"), v -> showPrivacy()));
@@ -1205,6 +1226,9 @@ public class MainActivity extends Activity {
             }
         } else if (requestCode == REQ_LOCK_ON) {
             Profile.setAppLock(this, resultCode == RESULT_OK);
+            showProfile();
+        } else if (requestCode == REQ_OUTSIDE_ON) {
+            Profile.setOutsideControl(this, resultCode == RESULT_OK);
             showProfile();
         }
     }

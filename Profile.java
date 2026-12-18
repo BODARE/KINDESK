@@ -88,6 +88,18 @@ final class Profile {
         c.getSharedPreferences("kindesk", Context.MODE_PRIVATE).edit().putString("about", a).apply();
     }
 
+    /**
+     * Off by default: only people in this phone's circle may tap or type on it; anyone else may only watch.
+     * Shops, colleges and Fleet phones can switch it on (after the screen lock), knowing the risk.
+     */
+    static boolean outsideControl(Context c) {
+        return c.getSharedPreferences("kindesk", Context.MODE_PRIVATE).getBoolean("outside_control", false);
+    }
+
+    static void setOutsideControl(Context c, boolean on) {
+        c.getSharedPreferences("kindesk", Context.MODE_PRIVATE).edit().putBoolean("outside_control", on).apply();
+    }
+
     static boolean appLock(Context c) {
         return c.getSharedPreferences("kindesk", Context.MODE_PRIVATE).getBoolean("app_lock", false);
     }
