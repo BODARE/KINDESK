@@ -1348,21 +1348,54 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 + "• Leaving the Fleet ends everything at once."), 13, Ui.MUTED, false), Ui.wide(this, 6));
         col.addView(tips);
         if (!s.trustedForControl()) {
-            TextView note = Ui.text(this, Lang.t("Right now the controller can only watch this phone. For a shop, college or "
-                    + "Fleet phone, turn on Profile → Let people outside my circle control this phone."), 13,
-                    0xFF8A4705, true);
+            LinearLayout trust = new LinearLayout(this);
+            trust.setOrientation(LinearLayout.VERTICAL);
             GradientDrawable ng = new GradientDrawable();
             ng.setColor(0xFFFCEBD9);
-            ng.setCornerRadius(Ui.dp(this, 14));
-            note.setBackground(ng);
-            note.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-            col.addView(note, Ui.wide(this, 12));
+            ng.setCornerRadius(Ui.dp(this, 16));
+            trust.setBackground(ng);
+            trust.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 14));
+            trust.addView(Ui.text(this, Lang.t("The controller can only watch for now"), 15, 0xFF8A4705, true));
+            trust.addView(Ui.text(this, Lang.t("Is this a phone of your college, shop or office, and do you know who runs "
+                    + "this Fleet? Then trust it for this session. It ends when you leave."), 13, 0xFF8A4705, false),
+                    Ui.wide(this, 4));
+            Button tb = Ui.button(this, Lang.t("Trust this Fleet"), true);
+            tb.setOnClickListener(v -> askTrustFleet());
+            trust.addView(tb, Ui.wide(this, 10));
+            col.addView(trust, Ui.wide(this, 12));
+        } else if (s.fleetTrusted) {
+            col.addView(Ui.text(this, "\u2713 " + Lang.t("You trusted this Fleet for this session."), 13, 0xFF0B6B62, true),
+                    Ui.wide(this, 12));
         }
         page.addView(col);
         scroll.addView(page);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(fleetBar(s, false));
         shownPeopleKey = peopleKey(s);
+    }
+
+    private static final int REQUEST_FLEET_TRUST = 52;
+
+    /** Scam warning, then the phone's own screen lock, before a Fleet may ask to tap and type here. */
+    private void askTrustFleet() {
+        if (MeetingSession.onPhoneCall(this)) {
+            Toast.makeText(this, Lang.t("Hang up first"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Trust this Fleet?"))
+                .setMessage(Lang.t("The person running it can ask to tap and type on this phone; you still tap Allow each "
+                        + "time, and banking screens stay hidden.\n\n\u26A0 Never do this because someone on a call asked "
+                        + "you to. Only for phones of your college, shop or office."))
+                .setNegativeButton(Lang.t("Cancel"), null)
+                .setPositiveButton(Lang.t("Trust this Fleet"), (d, w) -> {
+                    android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                    Intent i = km == null || !km.isDeviceSecure() ? null : km.createConfirmDeviceCredentialIntent(
+                            Lang.t("Trust this Fleet"), Lang.t("Use your fingerprint, PIN or pattern"));
+                    if (i == null) onActivityResult(REQUEST_FLEET_TRUST, RESULT_OK, null);
+                    else startActivityForResult(i, REQUEST_FLEET_TRUST);
+                })
+                .show();
     }
 
     /** Bottom of both fleet screens: talk, chat, and End (controller) or Leave (phone). */
@@ -2666,6 +2699,16 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_FLEET_TRUST) {
+            MeetingSession s = MeetingSession.current;
+            if (s != null && resultCode == RESULT_OK) {
+                s.fleetTrusted = true;
+                Toast.makeText(this, Lang.t("This Fleet can now ask to control this phone. Only until you leave."),
+                        Toast.LENGTH_LONG).show();
+            }
+            showMeeting();
+            return;
+        }
         if (requestCode != REQUEST_CAPTURE) return;
         if (resultCode != RESULT_OK || data == null) {
             Toast.makeText(this, "Screen sharing was not started.", Toast.LENGTH_SHORT).show();
