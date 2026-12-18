@@ -558,6 +558,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     @Override
     protected void onResume() {
         super.onResume();
+        inFront = true;
         RelayLink.warmUp(savedServer());
         String[] a = afterSetup;
         if (a != null && MeetingSession.current == null && RemoteControlService.isOn(this)) {
@@ -698,6 +699,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                     .setNegativeButton(Lang.t("Don't allow"), (x, w) -> {
                         s.allowAfterShare = -1;
                         s.refuseControl(fromId);
+                        backToTheirApp();
                     })
                     .setPositiveButton(Lang.t("Share and allow"), (x, w) -> {
                         s.myAccess = chosen[0];
@@ -722,8 +724,14 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                             + "stays on top while they help.\n\n\u26A0 Never allow someone who called you saying they are "
                             + "from a bank, police, a courier, a phone company or the government. That is a scam.\n\n"
                             + "Banking, UPI and password screens stay hidden from them.", name))
-                    .setNegativeButton(Lang.t("Don't allow"), (x, w) -> s.refuseControl(fromId))
-                    .setPositiveButton(Lang.t("Allow"), (x, w) -> s.allowControl(fromId, chosen[0]))
+                    .setNegativeButton(Lang.t("Don't allow"), (x, w) -> {
+                        s.refuseControl(fromId);
+                        backToTheirApp();
+                    })
+                    .setPositiveButton(Lang.t("Allow"), (x, w) -> {
+                        s.allowControl(fromId, chosen[0]);
+                        backToTheirApp();
+                    })
                     .setCancelable(false)
                     .show();
             // A short wait before Allow works, so nobody is rushed into it.
@@ -825,6 +833,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             showSetup();
             return;
         }
+        if (focusId < 0) leaveRemoteMode();
         Ui.fitSystemBars(this, Ui.INK);
         if (panel != null) {
             openPanel(panel);
@@ -1995,6 +2004,11 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             showMeeting();
             return;
         }
+        if (p.isPhone() && p.sharing && p.id != s.myId) {
+            showRemote(s, p);
+            return;
+        }
+        leaveRemoteMode();
         focusId = id;
         focusOverlay = null;
         focusCamera = null;
@@ -2097,6 +2111,324 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         return bar;
     }
 
+    /** True while this screen is in front (the Allow question must be seen, not hidden behind another app). */
+    static volatile boolean inFront;
+    /** Kindesk was brought to the front only to ask Allow: go back to the person's app after they answer. */
+    static volatile boolean returnAfterAnswer;
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        inFront = false;
+    }
+
+    private void backToTheirApp() {
+        if (returnAfterAnswer) {
+            returnAfterAnswer = false;
+            moveTaskToBack(true);
+        }
+    }
+
+    // ------------------------------------------------------------------ full-screen remote view (like AnyDesk)
+
+    private boolean remoteMode;
+    private View remoteWait;
+    private TextView remoteStatus;
+    private LinearLayout remoteKeys;
+    private EditText remoteTyper;
+    private String remoteTyped = "";
+    private boolean remoteTyperBusy;
+    private int remoteAskedFor = -1;
+    private static final String SENTINEL = "\u200B";
+
+    private void leaveRemoteMode() {
+        if (!remoteMode) return;
+        remoteMode = false;
+        remoteWait = null;
+        remoteStatus = null;
+        remoteTyper = null;
+        getWindow().getDecorView().setSystemUiVisibility(0);
+    }
+
+    /**
+     * The other phone's screen fills this one. Touch it to tap, swipe or long-press there; a small bar gives Back,
+     * Home, Apps, a live keyboard, talk and more. In a help session, control is asked for by itself.
+     */
+    private void showRemote(MeetingSession s, Room.Person p) {
+        focusId = p.id;
+        remoteMode = true;
+        focusOverlay = null;
+        focusCamera = null;
+        focusControl = null;
+        phoneKeys = null;
+        root.removeAllViews();
+        root.setBackgroundColor(0xFF000000);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+
+        FrameLayout stage = new FrameLayout(this);
+        stage.setBackgroundColor(0xFF000000);
+        ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Bitmap b = s.screens.get(p.id);
+        if (b != null) img.setImageBitmap(b);
+        focusImage = img;
+        img.setOnTouchListener((v, e) -> {
+            onFocusTouch(e);
+            return true;
+        });
+        stage.addView(img, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        if (b == null) {
+            TextView loading = Ui.centered(this, Lang.t("Connecting to {name}'s screen…", p.name), 15, 0xFFC9C5E8, false);
+            focusOverlay = loading;
+            stage.addView(loading, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+
+        // Top: who and what you can do, small, over the picture
+        remoteStatus = Ui.text(this, "", 13, 0xFFFFFFFF, true);
+        GradientDrawable tb = new GradientDrawable();
+        tb.setColor(0xAA14112E);
+        tb.setCornerRadius(Ui.dp(this, 99));
+        remoteStatus.setBackground(tb);
+        remoteStatus.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 14), Ui.dp(this, 7));
+        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        sl.topMargin = Ui.dp(this, 10);
+        stage.addView(remoteStatus, sl);
+
+        // Middle: waiting for Allow
+        LinearLayout wait = new LinearLayout(this);
+        wait.setOrientation(LinearLayout.VERTICAL);
+        wait.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable wb = new GradientDrawable();
+        wb.setColor(0xEE14112E);
+        wb.setCornerRadius(Ui.dp(this, 22));
+        wait.setBackground(wb);
+        wait.setPadding(Ui.dp(this, 22), Ui.dp(this, 18), Ui.dp(this, 22), Ui.dp(this, 18));
+        wait.addView(Ui.centered(this, Lang.t("Waiting for {name} to tap Allow…", p.name), 16, 0xFFFFFFFF, true));
+        wait.addView(Ui.centered(this, Lang.t("You can see the screen now. Taps work after they allow."), 13, 0xFFC9C5E8,
+                false), Ui.wide(this, 4));
+        Button again = Ui.button(this, Lang.t("Ask to control"), true);
+        again.setOnClickListener(v -> {
+            s.requestControl(p.id);
+            Toast.makeText(this, Lang.t("Asked {name}. Waiting for Allow…", p.name), Toast.LENGTH_SHORT).show();
+        });
+        wait.addView(again, Ui.wide(this, 12));
+        FrameLayout.LayoutParams wl = new FrameLayout.LayoutParams(Ui.dp(this, 300),
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        remoteWait = wait;
+        stage.addView(wait, wl);
+        root.addView(stage, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Live keyboard row (hidden until the keyboard button)
+        remoteKeys = new LinearLayout(this);
+        remoteKeys.setBackgroundColor(0xFF221D45);
+        remoteKeys.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        remoteKeys.setGravity(Gravity.CENTER_VERTICAL);
+        remoteTyper = new EditText(this);
+        remoteTyper.setTextColor(0xFFFFFFFF);
+        remoteTyper.setHintTextColor(0xFF9C98B5);
+        remoteTyper.setHint(Lang.t("Type here: it appears on their phone"));
+        remoteTyper.setSingleLine(true);
+        remoteTyper.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        remoteTyper.setText(SENTINEL);
+        remoteTyper.setSelection(SENTINEL.length());
+        remoteTyped = "";
+        remoteTyper.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence c, int a, int b, int d) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                if (remoteTyperBusy) return;
+                MeetingSession m = MeetingSession.current;
+                if (m == null || focusId < 0) return;
+                String now = e.toString();
+                if (!now.startsWith(SENTINEL)) { // backspace with nothing left in the box: delete on their phone
+                    m.deleteChar(focusId);
+                    resetTyper(now.replace(SENTINEL, ""));
+                    return;
+                }
+                String body = now.substring(SENTINEL.length());
+                int same = 0;
+                while (same < body.length() && same < remoteTyped.length() && body.charAt(same) == remoteTyped.charAt(same)) {
+                    same++;
+                }
+                for (int i = same; i < remoteTyped.length(); i++) m.deleteChar(focusId);
+                if (same < body.length()) m.typeText(focusId, body.substring(same), false);
+                remoteTyped = body;
+                if (body.length() > 120) resetTyper(""); // keep the box short; their phone keeps the text
+            }
+        });
+        remoteTyper.setOnEditorActionListener((v, action, ev) -> {
+            MeetingSession m = MeetingSession.current;
+            if (m != null && focusId >= 0) m.typeText(focusId, "", true);
+            resetTyper("");
+            return true;
+        });
+        remoteKeys.addView(remoteTyper, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button enter = Ui.button(this, "\u21B5", true);
+        enter.setOnClickListener(v -> {
+            MeetingSession m = MeetingSession.current;
+            if (m != null && focusId >= 0) m.typeText(focusId, "", true);
+            resetTyper("");
+        });
+        remoteKeys.addView(enter, new LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 46)));
+        remoteKeys.setVisibility(View.GONE);
+        root.addView(remoteKeys);
+
+        // Bottom bar: Back, Home, Apps, Keyboard, Talk, More
+        LinearLayout bar = new LinearLayout(this);
+        bar.setBackgroundColor(0xFF14112E);
+        bar.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 8));
+        String[] labels = {Lang.t("Back"), Lang.t("Home"), Lang.t("Apps"), Lang.t("Keyboard"),
+                Lang.t(s.micOn ? "Mute" : "Talk"), Lang.t("More")};
+        String[] glyphs = {"\u25C1", "\u25CB", "\u25A2", "\u2328", s.micOn ? "\u25CF" : "\u25CB", "\u22EF"};
+        for (int i = 0; i < labels.length; i++) {
+            final int which = i;
+            LinearLayout k = new LinearLayout(this);
+            k.setOrientation(LinearLayout.VERTICAL);
+            k.setGravity(Gravity.CENTER);
+            k.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 2));
+            if (i == 4) {
+                k.addView(new Icon(this, s.micOn ? Icon.MIC : Icon.MIC_OFF, s.micOn ? 0xFF13C2B3 : 0xFFFF8A8E),
+                        new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
+            } else {
+                k.addView(Ui.centered(this, glyphs[i], 20, 0xFFFFFFFF, true));
+            }
+            k.addView(Ui.centered(this, labels[i], 11, 0xFFC9C5E8, false));
+            k.setClickable(true);
+            k.setOnClickListener(v -> remoteKey(which));
+            bar.addView(k, new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1f));
+        }
+        root.addView(bar);
+        shownPeopleKey = peopleKey(s);
+
+        // In a help session, ask for control by itself the first time (the owner still taps Allow).
+        if (!s.controlling.contains(p.id) && !s.askedControl.contains(p.id) && remoteAskedFor != p.id
+                && "Viewing a phone".equals(s.mode)) {
+            remoteAskedFor = p.id;
+            s.requestControl(p.id);
+        }
+        updateRemote(s);
+    }
+
+    private void resetTyper(String keep) {
+        if (remoteTyper == null) return;
+        remoteTyperBusy = true;
+        remoteTyper.setText(SENTINEL + keep);
+        remoteTyper.setSelection(remoteTyper.getText().length());
+        remoteTyped = keep;
+        remoteTyperBusy = false;
+    }
+
+    private void remoteKey(int which) {
+        MeetingSession s = MeetingSession.current;
+        if (s == null || focusId < 0) return;
+        switch (which) {
+            case 0:
+                s.phoneButton(focusId, Room.GLOBAL_BACK);
+                break;
+            case 1:
+                s.phoneButton(focusId, Room.GLOBAL_HOME);
+                break;
+            case 2:
+                s.phoneButton(focusId, Room.GLOBAL_RECENTS);
+                break;
+            case 3: {
+                if (remoteKeys == null || remoteTyper == null) return;
+                boolean show = remoteKeys.getVisibility() != View.VISIBLE;
+                remoteKeys.setVisibility(show ? View.VISIBLE : View.GONE);
+                android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager)
+                        getSystemService(INPUT_METHOD_SERVICE);
+                if (show) {
+                    resetTyper("");
+                    remoteTyper.requestFocus();
+                    if (im != null) im.showSoftInput(remoteTyper, 0);
+                    Toast.makeText(this, Lang.t("First tap the box on their screen, then type here."),
+                            Toast.LENGTH_SHORT).show();
+                } else if (im != null) {
+                    im.hideSoftInputFromWindow(remoteTyper.getWindowToken(), 0);
+                }
+                break;
+            }
+            case 4:
+                toggleMic();
+                showRemoteAgain();
+                break;
+            default:
+                remoteMore(s);
+                break;
+        }
+    }
+
+    private void showRemoteAgain() {
+        MeetingSession s = MeetingSession.current;
+        if (s == null || focusId < 0) return;
+        Room.Person p = s.person(focusId);
+        if (p != null) showRemote(s, p);
+    }
+
+    private void remoteMore(MeetingSession s) {
+        boolean in = s.controlling.contains(focusId);
+        String[] items = {
+                Lang.t("Notifications"),
+                Lang.t(in ? "Stop control" : "Ask to control"),
+                Lang.t("Chat") + (s.unreadChat > 0 ? " (" + s.unreadChat + ")" : ""),
+                Lang.t("All screens"),
+                Lang.t(s.isHost ? "End session" : "Leave")};
+        new AlertDialog.Builder(this).setItems(items, (d, w) -> {
+            switch (w) {
+                case 0:
+                    s.phoneButton(focusId, Room.GLOBAL_NOTIFICATIONS);
+                    break;
+                case 1:
+                    if (in) s.stopControl(focusId);
+                    else s.requestControl(focusId);
+                    updateRemote(s);
+                    break;
+                case 2:
+                    openPanel(MeetingExtras.CHAT);
+                    break;
+                case 3:
+                    focusId = -1;
+                    showMeeting();
+                    break;
+                default:
+                    s.ui = null;
+                    s.leave();
+                    focusId = -1;
+                    panel = null;
+                    leaveRemoteMode();
+                    finish();
+                    break;
+            }
+        }).show();
+    }
+
+    /** Keeps the remote view's top line and the Allow card in step with what the owner allowed. */
+    private void updateRemote(MeetingSession s) {
+        if (!remoteMode || remoteStatus == null || focusId < 0) return;
+        Room.Person p = s.person(focusId);
+        if (p == null) return;
+        boolean in = s.controlling.contains(p.id);
+        Byte level = s.accessTo.get(p.id);
+        String what = !in ? Lang.t("Watching") : Lang.t(MeetingSession.accessName(level == null ? Room.ACCESS_FULL : level));
+        if (in && s.mirrorAll && s.controlling.size() > 1) what = Lang.t("Same tap on all phones");
+        remoteStatus.setText((in ? "\u25CF " : "") + p.name + " · " + what);
+        if (remoteWait != null) remoteWait.setVisibility(in ? View.GONE : View.VISIBLE);
+    }
+
     private void askTypeText(int targetId) {
         EditText box = Ui.input(this, "Text to type on their phone", InputType.TYPE_CLASS_TEXT);
         new AlertDialog.Builder(this)
@@ -2122,7 +2454,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     private void onFocusTouch(MotionEvent e) {
         MeetingSession s = MeetingSession.current;
         if (s == null || focusId < 0 || !s.controlling.contains(focusId)) return;
-        float[] n = toScreen(e.getX(), e.getY());
+        float[] n = toScreenRaw(e.getRawX(), e.getRawY());
         if (n == null) return;
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
@@ -2135,6 +2467,15 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
             s.pointer(focusId, Room.IN_UP, n[0], n[1]);
         }
+    }
+
+    /** Like {@link #toScreen} but from a point on this phone's screen, wherever the picture sits. */
+    private float[] toScreenRaw(float rawX, float rawY) {
+        ImageView img = focusImage;
+        if (img == null) return null;
+        int[] at = new int[2];
+        img.getLocationOnScreen(at);
+        return toScreen(rawX - at[0], rawY - at[1]);
     }
 
     /** Converts a point on the big picture to 0..1 across the other screen (clamped to its edges). */
@@ -2289,12 +2630,14 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 s.allowAfterShare = -1;
                 s.refuseControl(who); // tell the helper instead of leaving them waiting
             }
+            backToTheirApp();
             return;
         }
         startForegroundService(new Intent(this, MeetingService.class)
                 .setAction(MeetingService.ACTION_START_SHARE)
                 .putExtra(MeetingService.EXTRA_RESULT_CODE, resultCode)
                 .putExtra(MeetingService.EXTRA_PERMISSION, data));
+        if (returnAfterAnswer) root.postDelayed(this::backToTheirApp, 1200); // sharing has started: back to their app
     }
 
     private void refreshButtons(MeetingSession s) {
@@ -2345,6 +2688,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             refreshButtons(s);
             updateCount(s);
             updateFocusBar(s);
+            updateRemote(s);
         });
     }
 

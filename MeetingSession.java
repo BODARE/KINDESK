@@ -1,6 +1,7 @@
 package app.kindesk;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
@@ -873,6 +874,7 @@ final class MeetingSession implements RoomClient.Listener {
         if (!sharing && RemoteControlService.isOn(app) && RemoteControlService.instance != null && ui != null) {
             // One step for the owner: share the screen and allow, from the same question.
             pendingControlFrom = fromId;
+            bringToFront();
             ui.askShareAndAllow(fromId, name);
             return;
         }
@@ -890,8 +892,29 @@ final class MeetingSession implements RoomClient.Listener {
         }
         pendingControlFrom = fromId;
         Ui u = ui;
+        bringToFront();
         if (u != null) u.askAllowControl(fromId, name);
         else notifyOwner(name + " asks to control this phone. Open Kindesk to allow or refuse.");
+    }
+
+    /**
+     * The owner is usually in another app (the form they need help with) when the helper asks. The Allow question
+     * must be seen, so bring Kindesk to the front; after they answer it goes back to their app. Android lets an
+     * app with a switched-on Accessibility service do this.
+     */
+    private void bringToFront() {
+        if (MeetingActivity.inFront) return;
+        String who = pendingControlFrom >= 0 ? nameOf(pendingControlFrom) : "Someone";
+        notifyOwner(who + " asks to control this phone. Tap to answer."); // in case the phone blocks the jump
+        try {
+            MeetingActivity.returnAfterAnswer = true;
+            Intent i = new Intent(app, MeetingActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            app.startActivity(i);
+        } catch (RuntimeException e) {
+            MeetingActivity.returnAfterAnswer = false;
+        }
     }
 
     // ------------------------------------------------------------------ being helped (someone controls this phone)
