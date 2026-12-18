@@ -268,6 +268,19 @@ final class Lang {
                 "आधी त्यांच्या स्क्रीनवरील बॉक्सवर टॅप करा, मग इथे टाइप करा.");
         put("Connecting to {name}'s screen…", "{name} की स्क्रीन से जुड़ रहे हैं…", "{name} च्या स्क्रीनशी जोडत आहोत…");
         put("Watching", "देख रहे हैं", "पाहत आहात");
+        put("Remote help", "रिमोट मदद", "रिमोट मदत");
+        put("Get help on this phone", "इस फ़ोन पर मदद लें", "या फोनवर मदत घ्या");
+        put("Someone you trust sees your screen and can tap on it, only after you tap Allow.",
+                "आपका भरोसेमंद व्यक्ति आपकी स्क्रीन देखता है और आपके Allow दबाने के बाद ही टैप कर सकता है।",
+                "तुमच्या विश्वासातील व्यक्ती तुमची स्क्रीन पाहते आणि तुम्ही परवानगी दिल्यावरच टॅप करू शकते.");
+        put("Help someone", "किसी की मदद करें", "कोणाला तरी मदत करा");
+        put("Their phone opens full screen on yours. Tap on it to help, like sitting next to them.",
+                "उनका फ़ोन आपके फ़ोन पर पूरी स्क्रीन में खुलता है। उस पर टैप करके मदद करें, जैसे पास बैठे हों।",
+                "त्यांचा फोन तुमच्या फोनवर पूर्ण स्क्रीनवर उघडतो. त्यावर टॅप करून मदत करा, जणू शेजारी बसला आहात.");
+        put("Many phones at once? Use Kindesk Fleet.", "एक साथ कई फ़ोन? Kindesk Fleet इस्तेमाल करें।",
+                "एकाच वेळी अनेक फोन? Kindesk Fleet वापरा.");
+        put("Who do you want to help?", "आप किसकी मदद करना चाहते हैं?", "तुम्हाला कोणाला मदत करायची आहे?");
+        put("Someone else (type their code)", "कोई और (उनका कोड टाइप करें)", "दुसरे कोणी (त्यांचा कोड टाइप करा)");
         put("Share & See", "दिखाएँ और देखें", "दाखवा आणि पाहा");
         put("Show my screen", "मेरी स्क्रीन दिखाएँ", "माझी स्क्रीन दाखवा");
         put("See a screen", "स्क्रीन देखें", "स्क्रीन पाहा");
