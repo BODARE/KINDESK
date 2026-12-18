@@ -258,6 +258,16 @@ final class Lang {
         put("Good to know", "जानने लायक", "हे लक्षात ठेवा");
         put("End Fleet", "Fleet बंद करें", "Fleet बंद करा");
         put("Leave Fleet", "Fleet छोड़ें", "Fleet सोडा");
+        put("Waiting for {name} to tap Allow…", "{name} के Allow दबाने का इंतज़ार…", "{name} ने परवानगी देण्याची वाट…");
+        put("You can see the screen now. Taps work after they allow.", "अभी आप स्क्रीन देख सकते हैं। अनुमति मिलने के बाद टैप काम करेंगे।",
+                "आता तुम्ही स्क्रीन पाहू शकता. परवानगी मिळाल्यावर टॅप काम करतील.");
+        put("Ask to control", "कंट्रोल माँगें", "नियंत्रण मागा");
+        put("Keyboard", "कीबोर्ड", "कीबोर्ड");
+        put("Type here: it appears on their phone", "यहाँ टाइप करें: उनके फ़ोन पर आएगा", "इथे टाइप करा: त्यांच्या फोनवर येईल");
+        put("First tap the box on their screen, then type here.", "पहले उनकी स्क्रीन पर बॉक्स टैप करें, फिर यहाँ टाइप करें।",
+                "आधी त्यांच्या स्क्रीनवरील बॉक्सवर टॅप करा, मग इथे टाइप करा.");
+        put("Connecting to {name}'s screen…", "{name} की स्क्रीन से जुड़ रहे हैं…", "{name} च्या स्क्रीनशी जोडत आहोत…");
+        put("Watching", "देख रहे हैं", "पाहत आहात");
         put("Share & See", "दिखाएँ और देखें", "दाखवा आणि पाहा");
         put("Show my screen", "मेरी स्क्रीन दिखाएँ", "माझी स्क्रीन दाखवा");
         put("See a screen", "स्क्रीन देखें", "स्क्रीन पाहा");
