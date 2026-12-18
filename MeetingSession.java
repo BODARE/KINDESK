@@ -361,6 +361,7 @@ final class MeetingSession implements RoomClient.Listener {
         int n = 0;
         for (Room.Person p : people) {
             if (p.id == myId || !p.isPhone() || controlling.contains(p.id)) continue;
+            askedControl.add(p.id);
             client.requestControl(p.id);
             n++;
         }
@@ -403,8 +404,12 @@ final class MeetingSession implements RoomClient.Listener {
     }
 
     void requestControl(int targetId) {
+        askedControl.add(targetId);
         client.requestControl(targetId);
     }
+
+    /** Phones I asked to control that have not answered yet (for the Fleet screen). */
+    final java.util.Set<Integer> askedControl = ConcurrentHashMap.newKeySet();
 
     void stopControl(int targetId) {
         controlling.remove(targetId);
@@ -1066,6 +1071,7 @@ final class MeetingSession implements RoomClient.Listener {
     public void onControlReply(int targetId, boolean allowed) {
         Room.Person p = person(targetId);
         String who = p != null ? p.name : "The computer";
+        askedControl.remove(targetId);
         boolean already = allowed && controlling.contains(targetId);
         if (allowed) controlling.add(targetId);
         else accessTo.remove(targetId);

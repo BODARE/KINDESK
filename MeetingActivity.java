@@ -838,6 +838,14 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             showShareRoom(s);
             return;
         }
+        if (isFleetControl(s) && focusId < 0) {
+            showFleetRoom(s);
+            return;
+        }
+        if (s.fleetGap > 0 && !s.amMod() && focusId < 0) {
+            showFleetMember(s);
+            return;
+        }
         if (focusId >= 0 && s.person(focusId) != null) {
             showFocus(focusId);
             return;
@@ -973,6 +981,377 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     }
 
     /** "Share screen" and "I need help" have their own room: one screen goes out, others watch. */
+    // ------------------------------------------------------------------ Kindesk Fleet workspaces
+
+    private static final int FLEET_BLUE = 0xFF1F55B5;
+
+    private static boolean isFleetControl(MeetingSession s) {
+        return "Kindesk Fleet".equals(s.mode) && s.amMod();
+    }
+
+    /** A dark-blue header shared by both fleet screens. */
+    private LinearLayout fleetHeader(String title, String sub) {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable hb = new GradientDrawable();
+        hb.setColor(FLEET_BLUE);
+        float hr = Ui.dp(this, 32);
+        hb.setCornerRadii(new float[]{0, 0, 0, 0, hr, hr, hr, hr});
+        head.setBackground(hb);
+        head.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 52));
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView pill = Ui.text(this, "KINDESK FLEET", 12, 0xFFFFFFFF, true);
+        GradientDrawable pb = new GradientDrawable();
+        pb.setColor(0x33FFFFFF);
+        pb.setCornerRadius(Ui.dp(this, 12));
+        pill.setBackground(pb);
+        pill.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        top.addView(pill);
+        timerView = Ui.text(this, "00:00", 14, 0xFFD6E2FA, true);
+        timerView.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        top.addView(timerView);
+        head.addView(top);
+        head.addView(Ui.text(this, title, 26, 0xFFFFFFFF, true), Ui.wide(this, 14));
+        head.addView(Ui.text(this, sub, 14, 0xFFD6E2FA, false), Ui.wide(this, 4));
+        return head;
+    }
+
+    private void fleetReset() {
+        root.removeAllViews();
+        root.setBackgroundColor(Ui.PAPER);
+        Ui.fitSystemBars(this, FLEET_BLUE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        barHolder = null;
+        admitHolder = null;
+        countView = null;
+        captionView = null;
+        tileImages.clear();
+        tileOverlays.clear();
+        tileCameras.clear();
+    }
+
+    private TextView chip(String text, int bg, int fg) {
+        TextView c = Ui.text(this, text, 11, fg, true);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bg);
+        g.setCornerRadius(Ui.dp(this, 10));
+        c.setBackground(g);
+        c.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
+        return c;
+    }
+
+    /** The controller's Fleet room: code, counts, the two big switches and a grid of every phone. */
+    private void showFleetRoom(MeetingSession s) {
+        fleetReset();
+        List<Room.Person> phones = new java.util.ArrayList<>();
+        for (Room.Person p : s.people) if (p.id != s.myId) phones.add(p);
+        int allowed = 0;
+        int asked = 0;
+        for (Room.Person p : phones) {
+            if (s.controlling.contains(p.id)) allowed++;
+            else if (s.askedControl.contains(p.id)) asked++;
+        }
+        int notYet = phones.size() - allowed - asked;
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.addView(fleetHeader(Lang.t("Control many phones"),
+                Lang.t("Every phone taps Allow once. Then one tap here can happen on all of them.")));
+        startTimer(s);
+
+        // Code + three counts
+        LinearLayout card = Ui.box(this);
+        card.setElevation(Ui.dp(this, 6));
+        LinearLayout codeRow = new LinearLayout(this);
+        codeRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout codeCol = new LinearLayout(this);
+        codeCol.setOrientation(LinearLayout.VERTICAL);
+        codeCol.addView(Ui.text(this, Lang.t("Fleet code"), 12, Ui.MUTED, true));
+        TextView code = Ui.text(this, s.code, 24, Ui.INK, true);
+        code.setLetterSpacing(0.06f);
+        code.setTextIsSelectable(true);
+        codeCol.addView(code);
+        codeRow.addView(codeCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button send = Ui.button(this, Lang.t("Send code"), true);
+        send.setOnClickListener(v -> shareInvite(s));
+        codeRow.addView(send);
+        card.addView(codeRow);
+        LinearLayout counts = new LinearLayout(this);
+        counts.setPadding(0, Ui.dp(this, 14), 0, 0);
+        int[][] cs = {{phones.size(), Ui.INK}, {allowed, 0xFF0E8F84}, {asked, 0xFFB85F06}, {notYet, 0xFF8A86A3}};
+        String[] cl = {Lang.t("Joined"), Lang.t("Allowed"), Lang.t("Asked"), Lang.t("Not yet")};
+        for (int i = 0; i < 4; i++) {
+            LinearLayout c = new LinearLayout(this);
+            c.setOrientation(LinearLayout.VERTICAL);
+            c.setGravity(Gravity.CENTER_HORIZONTAL);
+            c.addView(Ui.centered(this, String.valueOf(cs[i][0]), 22, cs[i][1], true));
+            c.addView(Ui.centered(this, cl[i], 11, Ui.MUTED, false));
+            counts.addView(c, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        card.addView(counts);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardLp.setMargins(Ui.dp(this, 18), -Ui.dp(this, 36), Ui.dp(this, 18), 0);
+        page.addView(card, cardLp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), Ui.dp(this, 18), Ui.dp(this, 18));
+        page.addView(col);
+
+        // Step 1: ask every phone
+        Button ask = Ui.button(this, notYet > 0 ? Lang.t("Ask all phones for control") + " (" + notYet + ")"
+                : Lang.t("All phones asked"), notYet > 0);
+        ask.setEnabled(notYet > 0);
+        ask.setOnClickListener(v -> {
+            int n = s.requestControlAll();
+            Toast.makeText(this, Lang.t("Asked {name} phones. Each one taps Share and allow.", String.valueOf(n)),
+                    Toast.LENGTH_LONG).show();
+            showMeeting();
+        });
+        col.addView(ask, Ui.wide(this, 4));
+
+        // Step 2: same tap on all
+        LinearLayout mirror = Ui.box(this);
+        mirror.setOrientation(LinearLayout.HORIZONTAL);
+        mirror.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout mt = new LinearLayout(this);
+        mt.setOrientation(LinearLayout.VERTICAL);
+        mt.addView(Ui.text(this, Lang.t("Same tap on all phones"), 16, Ui.INK, true));
+        mt.addView(Ui.text(this, allowed >= 2
+                ? Lang.t("Open any phone below and tap on it: all {name} allowed phones do the same.", String.valueOf(allowed))
+                : Lang.t("Needs at least 2 phones that allowed control."), 12, Ui.MUTED, false), Ui.wide(this, 2));
+        mirror.addView(mt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setChecked(s.mirrorAll);
+        sw.setEnabled(allowed >= 2);
+        sw.setOnCheckedChangeListener((b, on) -> {
+            s.mirrorAll = on;
+            Toast.makeText(this, on ? Lang.t("Same tap on all phones: ON") : Lang.t("Same tap on all phones: OFF"),
+                    Toast.LENGTH_SHORT).show();
+        });
+        mirror.addView(sw);
+        col.addView(mirror, Ui.wide(this, 12));
+
+        // The phones
+        col.addView(Ui.text(this, Lang.t("Phones") + " (" + phones.size() + ")", 17, Ui.INK, true), Ui.wide(this, 18));
+        if (phones.isEmpty()) {
+            LinearLayout how = Ui.box(this);
+            how.addView(Ui.text(this, Lang.t("No phones yet"), 16, Ui.INK, true));
+            how.addView(Ui.text(this, Lang.t("1. Tap Send code and share it with every phone.\n"
+                    + "2. On each phone: open Kindesk → Share & See → See a screen → type the code.\n"
+                    + "3. Come back here and tap Ask all phones for control.\n"
+                    + "Works best when all phones are the same model and on the same screen."), 13, Ui.MUTED, false),
+                    Ui.wide(this, 6));
+            col.addView(how, Ui.wide(this, 8));
+        } else {
+            LinearLayout row = null;
+            int perRow = 3;
+            for (int i = 0; i < phones.size(); i++) {
+                if (i % perRow == 0) {
+                    row = new LinearLayout(this);
+                    col.addView(row, Ui.wide(this, 10));
+                }
+                Room.Person p = phones.get(i);
+                row.addView(fleetTile(s, p), fleetCell(i % perRow != 0));
+            }
+            int rest = phones.size() % perRow;
+            if (rest != 0) for (int i = rest; i < perRow; i++) row.addView(new View(this), fleetCell(true));
+        }
+
+        // Safety
+        LinearLayout safe = new LinearLayout(this);
+        safe.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable sg = new GradientDrawable();
+        sg.setColor(0xFFE8F0FC);
+        sg.setCornerRadius(Ui.dp(this, 18));
+        safe.setBackground(sg);
+        safe.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        safe.addView(new Icon(this, Icon.SHIELD, FLEET_BLUE), new LinearLayout.LayoutParams(Ui.dp(this, 24),
+                Ui.dp(this, 24)));
+        TextView st = Ui.text(this, Lang.t("Each phone sees a red Stop bar and can end control any time. Banking and "
+                + "password screens stay hidden."), 13, 0xFF1C3D78, false);
+        st.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        safe.addView(st, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(safe, Ui.wide(this, 16));
+
+        scroll.addView(page);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(fleetBar(s, true));
+        shownPeopleKey = peopleKey(s);
+    }
+
+    private LinearLayout.LayoutParams fleetCell(boolean gap) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        if (gap) lp.leftMargin = Ui.dp(this, 10);
+        return lp;
+    }
+
+    /** One phone in the grid: its live picture, name and state. Tap to open and control it. */
+    private View fleetTile(MeetingSession s, Room.Person p) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFFFFFF);
+        g.setCornerRadius(Ui.dp(this, 16));
+        boolean on = s.controlling.contains(p.id);
+        g.setStroke(Ui.dp(this, on ? 2 : 1), on ? 0xFF13C2B3 : 0xFFE4E1F2);
+        t.setBackground(g);
+        t.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 8));
+        FrameLayout screen = new FrameLayout(this);
+        GradientDrawable sb = new GradientDrawable();
+        sb.setColor(0xFF14112E);
+        sb.setCornerRadius(Ui.dp(this, 12));
+        screen.setBackground(sb);
+        screen.setClipToOutline(true);
+        ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Bitmap b = s.screens.get(p.id);
+        if (b != null) img.setImageBitmap(b);
+        tileImages.put(p.id, img);
+        screen.addView(img, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        if (b == null) {
+            TextView none = Ui.centered(this, p.sharing ? "…" : Lang.t("Not sharing"), 11, 0xFF9C98B5, false);
+            screen.addView(none, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+        t.addView(screen, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 150)));
+        TextView name = Ui.text(this, p.name, 13, Ui.INK, true);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), 0, Ui.dp(this, 4));
+        t.addView(name);
+        TextView state;
+        if (on) {
+            Byte a = s.accessTo.get(p.id);
+            state = chip(a == null || a == Room.ACCESS_FULL ? "✓ " + Lang.t("Allowed")
+                    : Lang.t(MeetingSession.accessName(a)), 0xFFDDF6F3, 0xFF0B6B62);
+        } else if (s.askedControl.contains(p.id)) {
+            state = chip(Lang.t("Asked…"), 0xFFFCEBD9, 0xFF8A4705);
+        } else {
+            state = chip(Lang.t("Not yet"), 0xFFEDEBF5, 0xFF5E5A78);
+        }
+        LinearLayout sr = new LinearLayout(this);
+        sr.addView(state);
+        t.addView(sr);
+        t.setClickable(true);
+        t.setOnClickListener(v -> {
+            if (!on && !s.askedControl.contains(p.id)) {
+                s.requestControl(p.id);
+                Toast.makeText(this, Lang.t("Asked {name}", p.name), Toast.LENGTH_SHORT).show();
+                showMeeting();
+                return;
+            }
+            focusId = p.id;
+            showFocus(p.id);
+        });
+        return t;
+    }
+
+    /** The phone in a fleet: what is happening to it, in plain words, and a way out. */
+    private void showFleetMember(MeetingSession s) {
+        fleetReset();
+        String boss = "";
+        for (Room.Person p : s.people) if (p.host) boss = p.name;
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.addView(fleetHeader(Lang.t("This phone is in a Fleet"),
+                boss.isEmpty() ? Lang.t("Someone can ask to control this phone together with other phones.")
+                        : Lang.t("{name} runs this Fleet and can ask to control this phone.", boss)));
+        startTimer(s);
+        LinearLayout card = Ui.box(this);
+        card.setElevation(Ui.dp(this, 6));
+        if (s.controlledBy >= 0) {
+            card.addView(Ui.text(this, Lang.t("{name} is controlling this phone", s.controlledByName == null ? boss
+                    : s.controlledByName), 18, 0xFF0B6B62, true));
+            card.addView(Ui.text(this, Lang.t("Access") + ": " + Lang.t(MeetingSession.accessName(s.myAccess)), 14,
+                    Ui.MUTED, false), Ui.wide(this, 4));
+            LinearLayout br = new LinearLayout(this);
+            Button change = Ui.button(this, Lang.t("Change access"), false);
+            change.setOnClickListener(v -> askChangeAccess(s));
+            Button stop = Ui.button(this, Lang.t("Stop control"), true);
+            GradientDrawable rb = new GradientDrawable();
+            rb.setColor(0xFFE5484D);
+            rb.setCornerRadius(Ui.dp(this, 16));
+            stop.setBackground(rb);
+            stop.setOnClickListener(v -> s.ownerStoppedControl());
+            LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            l1.rightMargin = Ui.dp(this, 8);
+            br.addView(change, l1);
+            br.addView(stop, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(br, Ui.wide(this, 14));
+        } else {
+            card.addView(Ui.text(this, s.sharing ? Lang.t("Ready. Waiting for the controller…")
+                    : Lang.t("Waiting for the controller to ask"), 18, Ui.INK, true));
+            card.addView(Ui.text(this, Lang.t("When asked, tap Share and allow. You choose how much they can do."), 14,
+                    Ui.MUTED, false), Ui.wide(this, 4));
+        }
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardLp.setMargins(Ui.dp(this, 18), -Ui.dp(this, 36), Ui.dp(this, 18), 0);
+        page.addView(card, cardLp);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 18));
+        LinearLayout tips = Ui.box(this);
+        tips.addView(Ui.text(this, Lang.t("Good to know"), 16, Ui.INK, true));
+        tips.addView(Ui.text(this, Lang.t("• Keep this phone on the same screen as the others.\n"
+                + "• A red Stop bar stays on top while you are controlled.\n"
+                + "• Banking, UPI and password screens are never shown or touched.\n"
+                + "• Leaving the Fleet ends everything at once."), 13, Ui.MUTED, false), Ui.wide(this, 6));
+        col.addView(tips);
+        page.addView(col);
+        scroll.addView(page);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(fleetBar(s, false));
+        shownPeopleKey = peopleKey(s);
+    }
+
+    /** Bottom of both fleet screens: talk, chat, and End (controller) or Leave (phone). */
+    private View fleetBar(MeetingSession s, boolean controller) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(0xFFFFFFFF);
+        bar.setElevation(Ui.dp(this, 10));
+        bar.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        bar.addView(lightControl(s.micOn ? Icon.MIC : Icon.MIC_OFF, s.micOn ? Ui.SOFT : 0xFFFFE1E2,
+                s.micOn ? Ui.VIOLET : 0xFFE5484D, Lang.t(s.micOn ? "Mute" : "Talk"), 0, v -> {
+                    toggleMic();
+                    showMeeting();
+                }));
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        gap.leftMargin = Ui.dp(this, 10);
+        bar.addView(lightControl(Icon.CHAT, Ui.SOFT, Ui.VIOLET, Lang.t("Chat"), s.unreadChat,
+                v -> openPanel(MeetingExtras.CHAT)), gap);
+        Button end = Ui.button(this, Lang.t(controller ? "End Fleet" : "Leave Fleet"), true);
+        GradientDrawable eb = new GradientDrawable();
+        eb.setColor(0xFFE5484D);
+        eb.setCornerRadius(Ui.dp(this, 18));
+        end.setBackground(eb);
+        end.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(Lang.t(controller ? "End Fleet?" : "Leave Fleet?"))
+                .setMessage(Lang.t(controller ? "Control of every phone stops and they are disconnected."
+                        : "Control of this phone stops at once."))
+                .setPositiveButton(Lang.t(controller ? "End Fleet" : "Leave Fleet"), (d, w) -> {
+                    s.ui = null;
+                    s.leave();
+                    focusId = -1;
+                    panel = null;
+                    finish();
+                })
+                .setNegativeButton(Lang.t("Cancel"), null)
+                .show());
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, Ui.dp(this, 54), 1f);
+        ml.leftMargin = Ui.dp(this, 14);
+        bar.addView(end, ml);
+        return bar;
+    }
+
     private static boolean isShareRoom(MeetingSession s) {
         return "Sharing my screen".equals(s.mode) || "Getting help".equals(s.mode);
     }
@@ -1815,6 +2194,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         StringBuilder sb = new StringBuilder();
         sb.append(s.sharing).append(s.micOn).append(s.controlledBy).append(s.unreadChat > 0);
         sb.append(s.waiting).append(s.roomFlags).append(s.waitList.size()).append(s.speaking).append(s.myRoom).append('|');
+        sb.append(s.mirrorAll).append(s.myAccess).append(s.fleetGap > 0).append(s.askedControl).append(s.accessTo).append('|');
         for (Room.Person p : s.people) {
             sb.append(p.id).append(p.sharing).append(p.micOn).append(p.cameraOn).append(p.host).append(p.cohost).append(p.hand).append(p.room)
                     .append(s.controlling.contains(p.id)).append(',');
