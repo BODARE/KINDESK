@@ -1235,6 +1235,71 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             col.addView(acts, Ui.wide(this, 12));
         }
 
+        // Kindesk Tools: setup recipes
+        if (allowed >= 1 && Tools.on(this, Tools.RECIPES)) {
+            LinearLayout rc = Ui.box(this);
+            rc.addView(Ui.text(this, Lang.t("Setup recipes"), 16, Ui.INK, true));
+            String status = s.recordingRecipe
+                    ? Lang.t("Recording: {name} steps. Use Smart taps and the buttons above.", String.valueOf(s.recipeSteps.size()))
+                    : !s.recipeProgress.isEmpty() ? s.recipeProgress
+                    : Lang.t("Do a setup once, save it, and run it on every phone next time.");
+            rc.addView(Ui.text(this, status, 12, s.recordingRecipe ? 0xFFB42318 : Ui.MUTED, s.recordingRecipe),
+                    Ui.wide(this, 2));
+            LinearLayout rr = new LinearLayout(this);
+            Button rec = Ui.button(this, s.recordingRecipe ? Lang.t("Stop and save") : Lang.t("Record"), s.recordingRecipe);
+            rec.setOnClickListener(v -> {
+                if (!s.recordingRecipe) {
+                    s.recipeSteps.clear();
+                    s.recordingRecipe = true;
+                    showMeeting();
+                    return;
+                }
+                s.recordingRecipe = false;
+                if (s.recipeSteps.isEmpty()) {
+                    showMeeting();
+                    return;
+                }
+                EditText nm = Ui.input(this, Lang.t("Recipe name, e.g. Weather app setup"), InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+                new AlertDialog.Builder(this)
+                        .setTitle(Lang.t("Save recipe ({name} steps)", String.valueOf(s.recipeSteps.size())))
+                        .setView(nm)
+                        .setNegativeButton(Lang.t("Cancel"), (d, w) -> showMeeting())
+                        .setPositiveButton(Lang.t("Save"), (d, w) -> {
+                            String n = nm.getText().toString().trim();
+                            MeetingSession.saveRecipe(this, n.isEmpty() ? "Recipe" : n, s.recipeSteps);
+                            showMeeting();
+                        })
+                        .show();
+            });
+            Button run = Ui.button(this, Lang.t("Run a recipe"), false);
+            run.setOnClickListener(v -> {
+                java.util.LinkedHashMap<String, java.util.List<String[]>> all = MeetingSession.loadRecipes(this);
+                if (all.isEmpty()) {
+                    Toast.makeText(this, Lang.t("No recipes yet. Tap Record first."), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                String[] names = all.keySet().toArray(new String[0]);
+                new AlertDialog.Builder(this).setTitle(Lang.t("Run a recipe")).setItems(names, (d, w) ->
+                        new AlertDialog.Builder(this)
+                                .setTitle(names[w])
+                                .setMessage(Lang.t("{name} steps on every allowed phone.", String.valueOf(all.get(names[w]).size())))
+                                .setNeutralButton(Lang.t("Delete"), (d2, w2) -> {
+                                    MeetingSession.deleteRecipe(this, names[w]);
+                                    showMeeting();
+                                })
+                                .setNegativeButton(Lang.t("Cancel"), null)
+                                .setPositiveButton(Lang.t("Run"), (d2, w2) -> s.runRecipe(names[w], all.get(names[w])))
+                                .show()).show();
+            });
+            LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            l1.rightMargin = Ui.dp(this, 8);
+            rr.addView(rec, l1);
+            rr.addView(run, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            rc.addView(rr, Ui.wide(this, 10));
+            col.addView(rc, Ui.wide(this, 12));
+        }
+
         // The phones
         col.addView(Ui.text(this, Lang.t("Phones") + " (" + phones.size() + ")", 17, Ui.INK, true), Ui.wide(this, 18));
         if (phones.isEmpty()) {
@@ -1288,7 +1353,8 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     /** What the Fleet room shows besides people: each phone's app, misses and the last action. */
     private static String fleetKey(MeetingSession s) {
-        StringBuilder b = new StringBuilder(s.lastFleetAction).append('|').append(s.smartMirror).append('|');
+        StringBuilder b = new StringBuilder(s.lastFleetAction).append('|').append(s.smartMirror).append('|')
+                .append(s.recordingRecipe).append(s.recipeSteps.size()).append(s.recipeProgress).append('|');
         b.append(s.fleetMiss).append('|');
         for (Map.Entry<Integer, String[]> e : s.fleetStates.entrySet()) {
             b.append(e.getKey()).append('=').append(e.getValue().length > 0 ? e.getValue()[0] : "").append(',');
@@ -1730,6 +1796,42 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             stopCtl.setOnClickListener(v -> s.ownerStoppedControl());
             ctl.addView(stopCtl, Ui.wide(this, 12));
             col.addView(ctl, Ui.wide(this, 4));
+        }
+
+        // Kindesk Tools: Guide maker
+        if (!help && s.sharing && Tools.on(this, Tools.GUIDE)) {
+            LinearLayout g = Ui.box(this);
+            g.addView(Ui.text(this, Lang.t("Guide maker"), 16, Ui.INK, true));
+            if (s.guideRecording) {
+                g.addView(Ui.text(this, Lang.t("Recording: {name} steps so far. Go to your app and do the steps slowly; "
+                        + "each new screen is kept by itself.", String.valueOf(s.guideShots.size())), 13, Ui.MUTED,
+                        false), Ui.wide(this, 4));
+                LinearLayout gr = new LinearLayout(this);
+                Button cancel = Ui.button(this, Lang.t("Cancel"), false);
+                cancel.setOnClickListener(v -> {
+                    s.guideRecording = false;
+                    s.guideShots.clear();
+                    showMeeting();
+                });
+                Button done = Ui.button(this, Lang.t("Finish and share"), true);
+                done.setOnClickListener(v -> finishGuide(s));
+                LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                l1.rightMargin = Ui.dp(this, 8);
+                gr.addView(cancel, l1);
+                gr.addView(done, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
+                g.addView(gr, Ui.wide(this, 10));
+            } else {
+                g.addView(Ui.text(this, Lang.t("Show something once; get step-by-step pictures to send to many people."), 13,
+                        Ui.MUTED, false), Ui.wide(this, 4));
+                Button start = Ui.button(this, Lang.t("Start a guide"), false);
+                start.setOnClickListener(v -> {
+                    s.startGuide();
+                    Toast.makeText(this, Lang.t("Guide started. Open your app and do the steps."), Toast.LENGTH_LONG).show();
+                    showMeeting();
+                });
+                g.addView(start, Ui.wide(this, 10));
+            }
+            col.addView(g, Ui.wide(this, 12));
         }
 
         // Who is watching
@@ -2627,13 +2729,21 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     private void remoteMore(MeetingSession s) {
         boolean in = s.controlling.contains(focusId);
+        boolean doc = Tools.on(this, Tools.DOCTOR) && in;
         String[] items = {
                 Lang.t("Notifications"),
                 Lang.t(in ? "Stop control" : "Ask to control"),
                 Lang.t("Chat") + (s.unreadChat > 0 ? " (" + s.unreadChat + ")" : ""),
                 Lang.t("All screens"),
-                Lang.t(s.isHost ? "End session" : "Leave")};
+                Lang.t(s.isHost ? "End session" : "Leave"),
+                doc ? Lang.t("Phone Doctor") : null};
+        if (!doc) items = java.util.Arrays.copyOf(items, 5);
         new AlertDialog.Builder(this).setItems(items, (d, w) -> {
+            if (w == 5) {
+                s.askDoctor(focusId);
+                Toast.makeText(this, Lang.t("Checking the phone…"), Toast.LENGTH_SHORT).show();
+                return;
+            }
             switch (w) {
                 case 0:
                     s.phoneButton(focusId, Room.GLOBAL_NOTIFICATIONS);
@@ -2660,6 +2770,168 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                     break;
             }
         }).show();
+    }
+
+    // ------------------------------------------------------------------ Guide maker
+
+    /** Saves the guide's pictures to the phone's Pictures folder and shares them with the steps as text. */
+    private void finishGuide(MeetingSession s) {
+        s.guideRecording = false;
+        java.util.List<Bitmap> shots = new java.util.ArrayList<>(s.guideShots);
+        if (shots.isEmpty()) {
+            Toast.makeText(this, Lang.t("No steps yet. Open your app and do the steps while sharing."), Toast.LENGTH_LONG)
+                    .show();
+            showMeeting();
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            Toast.makeText(this, Lang.t("Saving guides needs Android 10 or newer."), Toast.LENGTH_LONG).show();
+            return;
+        }
+        EditText title = Ui.input(this, Lang.t("Guide name, e.g. How to apply leave"), InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("{name} steps ready", String.valueOf(shots.size())))
+                .setView(title)
+                .setNegativeButton(Lang.t("Cancel"), (d, w) -> showMeeting())
+                .setPositiveButton(Lang.t("Save and share"), (d, w) -> {
+                    String name = title.getText().toString().trim();
+                    if (name.isEmpty()) name = "Kindesk guide";
+                    saveGuide(name, shots);
+                    s.guideShots.clear();
+                    showMeeting();
+                })
+                .show();
+    }
+
+    private void saveGuide(String name, java.util.List<Bitmap> shots) {
+        java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
+        String safe = name.replaceAll("[^A-Za-z0-9 _-]", "").trim();
+        if (safe.isEmpty()) safe = "Kindesk guide";
+        StringBuilder text = new StringBuilder(name).append('\n');
+        for (int i = 0; i < shots.size(); i++) {
+            try {
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, safe + " - step " + (i + 1) + ".jpg");
+                cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Kindesk Guides/" + safe);
+                android.net.Uri u = getContentResolver().insert(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                if (u == null) continue;
+                try (java.io.OutputStream os = getContentResolver().openOutputStream(u)) {
+                    if (os != null) shots.get(i).compress(Bitmap.CompressFormat.JPEG, 88, os);
+                }
+                uris.add(u);
+                text.append(Lang.t("Step")).append(' ').append(i + 1).append('\n');
+            } catch (Exception ignored) {
+                // Skip a picture that could not be saved.
+            }
+        }
+        if (uris.isEmpty()) {
+            Toast.makeText(this, Lang.t("Could not save the guide."), Toast.LENGTH_LONG).show();
+            return;
+        }
+        text.append("\nMade with Kindesk Guide maker · kindesk.onrender.com/get");
+        Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE);
+        send.setType("image/jpeg");
+        send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        send.putExtra(Intent.EXTRA_TEXT, text.toString());
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Toast.makeText(this, Lang.t("Saved in Pictures › Kindesk Guides."), Toast.LENGTH_LONG).show();
+        startActivity(Intent.createChooser(send, Lang.t("Share guide")));
+    }
+
+    // ------------------------------------------------------------------ Phone Doctor
+
+    @Override
+    public void doctorReady(int fromId) {
+        runOnUiThread(() -> {
+            MeetingSession s = MeetingSession.current;
+            if (s == null) return;
+            String r = s.doctor.get(fromId);
+            if (r == null) return;
+            showDoctor(s, fromId, r);
+        });
+    }
+
+    /** One look at the other phone's health, each problem with a one-tap fix. */
+    private void showDoctor(MeetingSession s, int id, String report) {
+        java.util.Map<String, String> v = new java.util.HashMap<>();
+        for (String kv : report.split(";")) {
+            int eq = kv.indexOf('=');
+            if (eq > 0) v.put(kv.substring(0, eq), kv.substring(eq + 1));
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), 0);
+        final AlertDialog[] dlg = new AlertDialog[1];
+        int b = num(v.get("b"), -1);
+        boolean charging = "1".equals(v.get("c"));
+        doctorRow(box, Lang.t("Battery"), b < 0 ? "?" : b + "%" + (charging ? " · " + Lang.t("charging") : ""),
+                b >= 0 && b < 20 && !charging, Lang.t("Battery saver"), () -> fix(s, id, "settings:battery", dlg));
+        long free = num(v.get("sf"), -1);
+        long total = num(v.get("st"), -1);
+        boolean full = free >= 0 && total > 0 && free * 100 / total < 10;
+        doctorRow(box, Lang.t("Storage"), free < 0 ? "?" : Lang.t("{name} free", gb(free)) + (total > 0 ? " / " + gb(total) : ""),
+                full, Lang.t("Free up space"), () -> fix(s, id, "settings:storage", dlg));
+        String net = v.containsKey("net") ? v.get("net") : "?";
+        boolean noNet = "none".equals(net);
+        doctorRow(box, Lang.t("Internet"), "wifi".equals(net) ? "Wi-Fi" : "mobile".equals(net) ? Lang.t("Mobile data")
+                : noNet ? Lang.t("Not connected") : net, noNet, Lang.t("Turn on"), () -> fix(s, id, "settings:data", dlg));
+        boolean air = "1".equals(v.get("air"));
+        doctorRow(box, Lang.t("Airplane mode"), air ? Lang.t("On") : Lang.t("Off"), air, Lang.t("Turn off"),
+                () -> fix(s, id, "settings:airplane", dlg));
+        String ring = v.containsKey("ring") ? v.get("ring") : "?";
+        int vol = num(v.get("vol"), -1);
+        boolean quiet = !"normal".equals(ring) || (vol >= 0 && vol < 20);
+        doctorRow(box, Lang.t("Sound"), ("silent".equals(ring) ? Lang.t("Silent") : "vibrate".equals(ring) ? Lang.t("Vibrate")
+                : Lang.t("Normal")) + (vol >= 0 ? " · " + vol + "%" : ""), quiet, Lang.t("Sound up"),
+                () -> fix(s, id, "volup", dlg));
+        Room.Person p = s.person(id);
+        dlg[0] = new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Phone Doctor") + (p == null ? "" : " · " + p.name))
+                .setView(box)
+                .setNeutralButton(Lang.t("Check again"), (d, w) -> s.askDoctor(id))
+                .setPositiveButton(Lang.t("Close"), null)
+                .show();
+    }
+
+    private void fix(MeetingSession s, int id, String op, AlertDialog[] dlg) {
+        s.doctorFix(id, op);
+        if (dlg[0] != null) dlg[0].dismiss();
+        Toast.makeText(this, Lang.t("Done on their phone. Finish it on their screen if needed."), Toast.LENGTH_LONG).show();
+    }
+
+    private void doctorRow(LinearLayout box, String name, String value, boolean problem, String fixLabel, Runnable fix) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        TextView dot = Ui.text(this, problem ? "\u25CF" : "\u2713", 15, problem ? 0xFFD92D20 : 0xFF0E8F84, true);
+        r.addView(dot, new LinearLayout.LayoutParams(Ui.dp(this, 24), LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.addView(Ui.text(this, name, 14, Ui.INK, true));
+        t.addView(Ui.text(this, value, 13, problem ? 0xFFB42318 : Ui.MUTED, false));
+        r.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (problem) {
+            Button f = Ui.button(this, fixLabel, true);
+            f.setTextSize(13);
+            f.setOnClickListener(x -> fix.run());
+            r.addView(f);
+        }
+        box.addView(r);
+    }
+
+    private static int num(String s, int d) {
+        try {
+            return s == null ? d : Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return d;
+        }
+    }
+
+    private static String gb(long mb) {
+        return mb >= 1000 ? String.format(java.util.Locale.ROOT, "%.1f GB", mb / 1000.0) : mb + " MB";
     }
 
     /** Keeps the remote view's top line and the Allow card in step with what the owner allowed. */
@@ -2909,10 +3181,19 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 .setTitle(s.isHost ? "End the meeting?" : "Leave the meeting?")
                 .setMessage(s.isHost ? "Everyone will be disconnected." : "You can join again with the same code.")
                 .setPositiveButton(s.isHost ? "End" : "Leave", (d, w) -> {
+                    String pack = Tools.on(this, Tools.PACK) && s.hasPackContent() ? s.meetingPack() : null;
                     s.ui = null;
                     s.leave();
                     focusId = -1;
                     showSetup();
+                    if (pack != null) {
+                        new AlertDialog.Builder(this)
+                                .setTitle(Lang.t("Send the meeting pack?"))
+                                .setMessage(Lang.t("People, time, tasks and notes in one message, ready for WhatsApp."))
+                                .setPositiveButton(Lang.t("Share"), (d2, w2) -> MeetingExtras.sharePack(this, pack))
+                                .setNegativeButton(Lang.t("Not now"), null)
+                                .show();
+                    }
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

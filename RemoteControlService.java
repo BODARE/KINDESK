@@ -279,12 +279,24 @@ public class RemoteControlService extends AccessibilityService {
     void fleetCommand(String op, String arg) {
         main.post(() -> {
             MeetingSession s = MeetingSession.current;
+            if ("doctor".equals(op)) {
+                if (s != null) s.reportDoctor(healthReport());
+                return;
+            }
             if (privateScreen) {
                 if (s != null) s.reportFleetState("Private screen", "", "miss:" + arg);
                 return;
             }
             boolean ok = true;
+            if (op.startsWith("settings:")) {
+                ok = openSettings(op.substring(9));
+                if (s != null) s.reportFleetState("", "", (ok ? "done:" : "miss:") + op);
+                return;
+            }
             switch (op) {
+                case "volup":
+                    ok = soundUp();
+                    break;
                 case "click": {
                     AccessibilityNodeInfo n = findByLabel(arg);
                     while (n != null && !n.isClickable()) n = n.getParent();
@@ -329,6 +341,113 @@ public class RemoteControlService extends AccessibilityService {
             }
             if (s != null) s.reportFleetState("", "", (ok ? "done:" : "miss:") + arg);
         });
+    }
+
+    // ------------------------------------------------------------------ Phone Doctor
+
+    /** A short health report: battery, storage, network, airplane mode and sound. Nothing personal. */
+    private String healthReport() {
+        StringBuilder b = new StringBuilder();
+        try {
+            Intent bi = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bi != null) {
+                int level = bi.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int scale = bi.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                int status = bi.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+                boolean charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                        || status == android.os.BatteryManager.BATTERY_STATUS_FULL;
+                b.append("b=").append(level * 100 / Math.max(1, scale)).append(";c=").append(charging ? 1 : 0).append(';');
+            }
+        } catch (RuntimeException ignored) {
+            // No battery reading.
+        }
+        try {
+            android.os.StatFs fs = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+            b.append("sf=").append(fs.getAvailableBytes() / 1_000_000L).append(";st=").append(fs.getTotalBytes() / 1_000_000L)
+                    .append(';');
+        } catch (RuntimeException ignored) {
+            // No storage reading.
+        }
+        String net = "none";
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.NetworkCapabilities nc = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+            if (nc != null) {
+                if (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) net = "wifi";
+                else if (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) net = "mobile";
+                else net = "other";
+            }
+        } catch (RuntimeException ignored) {
+            net = "?";
+        }
+        b.append("net=").append(net).append(';');
+        try {
+            int air = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0);
+            b.append("air=").append(air).append(';');
+        } catch (RuntimeException ignored) {
+            // Unknown.
+        }
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am != null) {
+                int mode = am.getRingerMode();
+                b.append("ring=").append(mode == android.media.AudioManager.RINGER_MODE_SILENT ? "silent"
+                        : mode == android.media.AudioManager.RINGER_MODE_VIBRATE ? "vibrate" : "normal").append(';');
+                int max = Math.max(1, am.getStreamMaxVolume(android.media.AudioManager.STREAM_RING));
+                b.append("vol=").append(am.getStreamVolume(android.media.AudioManager.STREAM_RING) * 100 / max).append(';');
+            }
+        } catch (RuntimeException ignored) {
+            // Unknown.
+        }
+        return b.toString();
+    }
+
+    private boolean soundUp() {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) return false;
+            try {
+                if (am.getRingerMode() != android.media.AudioManager.RINGER_MODE_NORMAL) {
+                    am.setRingerMode(android.media.AudioManager.RINGER_MODE_NORMAL);
+                }
+            } catch (SecurityException e) {
+                // Do Not Disturb blocks this; the volume keys below still work.
+            }
+            for (int st : new int[] {android.media.AudioManager.STREAM_RING, android.media.AudioManager.STREAM_MUSIC}) {
+                int max = am.getStreamMaxVolume(st);
+                am.setStreamVolume(st, Math.max(am.getStreamVolume(st), max * 3 / 4), android.media.AudioManager.FLAG_SHOW_UI);
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Opens the right Settings page on the helped phone for the helper to finish the fix. */
+    private boolean openSettings(String which) {
+        boolean q = android.os.Build.VERSION.SDK_INT >= 29;
+        String action;
+        switch (which) {
+            case "battery":
+                action = Settings.ACTION_BATTERY_SAVER_SETTINGS;
+                break;
+            case "storage":
+                action = Settings.ACTION_INTERNAL_STORAGE_SETTINGS;
+                break;
+            case "wifi":
+                action = q ? "android.settings.panel.action.WIFI" : Settings.ACTION_WIFI_SETTINGS;
+                break;
+            case "data":
+                action = q ? "android.settings.panel.action.INTERNET_CONNECTIVITY" : Settings.ACTION_WIRELESS_SETTINGS;
+                break;
+            case "airplane":
+                action = Settings.ACTION_AIRPLANE_MODE_SETTINGS;
+                break;
+            default:
+                action = q ? "android.settings.panel.action.VOLUME" : Settings.ACTION_SOUND_SETTINGS;
+                break;
+        }
+        return open(new Intent(action));
     }
 
     private boolean open(Intent i) {

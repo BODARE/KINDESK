@@ -83,6 +83,8 @@ public class MainActivity extends Activity {
             showProfile();
         } else if ("ready".equals(frame.getTag())) {
             showReady();
+        } else if ("tools".equals(frame.getTag())) {
+            showTools();
         }
     }
 
@@ -93,7 +95,7 @@ public class MainActivity extends Activity {
             readyDone();
             return;
         }
-        if ("circle".equals(tag) || "profile".equals(tag)) {
+        if ("circle".equals(tag) || "profile".equals(tag) || "tools".equals(tag)) {
             showHome();
             return;
         }
@@ -593,6 +595,28 @@ public class MainActivity extends Activity {
         grid.addView(r3, Ui.wide(this, 10));
         col.addView(grid);
 
+        // Kindesk Tools banner
+        LinearLayout tb = new LinearLayout(this);
+        tb.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable tg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[] {0xFF14112E, 0xFF3A1E8C});
+        tg.setCornerRadius(dp(20));
+        tb.setBackground(tg);
+        tb.setPadding(dp(18), dp(16), dp(18), dp(16));
+        TextView tt = Ui.text(this, Lang.t("Kindesk Tools"), 17, WHITE, true);
+        tb.addView(tt);
+        tb.addView(Ui.text(this, Lang.t("Task tracker, meeting pack, Phone Doctor, Guide maker, setup recipes and more: "
+                + "tools that do the work for you."), 13, 0xFFD9D2FF, false), Ui.wide(this, 4));
+        TextView tgo = Ui.text(this, Lang.t("See all tools") + "  \u2192", 14, 0xFF7FF0E5, true);
+        tgo.setPadding(0, dp(10), 0, 0);
+        tb.addView(tgo);
+        tb.setClickable(true);
+        tb.setOnClickListener(v -> showTools());
+        LinearLayout.LayoutParams tbl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tbl.setMargins(dp(18), dp(16), dp(18), 0);
+        col.addView(tb, tbl);
+
         TextView safe = Ui.centered(this, Lang.t("Nothing happens until you tap Allow. Banking screens stay hidden."),
                 12, Ui.MUTED, false);
         safe.setPadding(dp(24), dp(12), dp(24), 0);
@@ -749,6 +773,105 @@ public class MainActivity extends Activity {
     private void refresh() {
         if ("circle".equals(frame.getTag())) showCircle();
         else showHome();
+    }
+
+    // =================================================================== Kindesk Tools (the tools store)
+
+    /** Every tool: what work it saves, for whom, its price, and a switch (or "tell me first" if coming soon). */
+    private void showTools() {
+        frame.setTag("tools");
+        frame.removeAllViews();
+        Ui.fitSystemBars(this, Ui.VIOLET, Ui.PAPER);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Ui.PAPER);
+        LinearLayout head = Ui.header(this, Lang.t("Kindesk Tools"),
+                Lang.t("Switch on the tools you need. All free during the launch."));
+        head.getChildAt(0).setOnClickListener(v -> showHome());
+        page.addView(head);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(12), dp(16), dp(28));
+        int ready = 0;
+        for (Tools.Tool t : Tools.ALL) if (t.ready) ready++;
+        col.addView(Ui.text(this, Lang.t("{name} tools ready now · more coming", String.valueOf(ready)), 13, Ui.MUTED, true));
+        for (String module : Tools.MODULES) {
+            TextView h = Ui.text(this, Lang.t(module).toUpperCase(java.util.Locale.ROOT), 12, Ui.VIOLET, true);
+            h.setLetterSpacing(0.08f);
+            h.setPadding(dp(4), dp(18), 0, dp(6));
+            col.addView(h);
+            for (Tools.Tool t : Tools.ALL) {
+                if (!t.module.equals(module)) continue;
+                col.addView(toolCard(t), Ui.wide(this, 8));
+            }
+        }
+        TextView note = Ui.text(this, Lang.t("Prices shown are for after the launch. Your phone's data stays on your phone; "
+                + "no tool sells or shows ads with your data."), 12, Ui.MUTED, false);
+        note.setPadding(dp(4), dp(18), dp(4), 0);
+        col.addView(note);
+        scroll.addView(col);
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        frame.addView(page);
+    }
+
+    private View toolCard(Tools.Tool t) {
+        LinearLayout c = Ui.box(this);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.addView(Ui.text(this, Lang.t(t.name), 16, Ui.INK, true));
+        TextView price = Ui.text(this, t.ready ? (t.price.startsWith("Free") ? Lang.t(t.price)
+                : Lang.t("Free now · later {name}", Lang.t(t.price))) : Lang.t("Coming soon") + " · " + Lang.t(t.price), 11,
+                t.ready ? 0xFF0B6B62 : 0xFF8A4705, true);
+        txt.addView(price, Ui.wide(this, 2));
+        top.addView(txt, weight());
+        if (!t.ready) {
+            boolean asked = Tools.wanted(this, t.id);
+            Button want = Ui.button(this, asked ? "\u2713 " + Lang.t("Asked") : Lang.t("Tell me first"), !asked);
+            want.setTextSize(12);
+            want.setEnabled(!asked);
+            want.setOnClickListener(v -> {
+                Tools.want(this, t.id);
+                Toast.makeText(this, Lang.t("We'll tell you as soon as it's ready."), Toast.LENGTH_SHORT).show();
+                showTools();
+            });
+            top.addView(want);
+        } else if (Tools.CALL_GUARD.equals(t.id) || Tools.NOTES.equals(t.id)) {
+            top.addView(Ui.text(this, "\u2713 " + Lang.t("Always on"), 13, 0xFF0B6B62, true));
+        } else {
+            android.widget.Switch sw = new android.widget.Switch(this);
+            sw.setChecked(Tools.on(this, t.id));
+            sw.setOnCheckedChangeListener((b, on) -> Tools.set(this, t.id, on));
+            top.addView(sw);
+        }
+        c.addView(top);
+        c.addView(Ui.text(this, Lang.t(t.does), 13, Ui.INK, false), Ui.wide(this, 8));
+        c.addView(Ui.text(this, Lang.t("For") + ": " + Lang.t(t.forWho), 12, Ui.MUTED, false), Ui.wide(this, 4));
+        if (t.ready) {
+            c.addView(Ui.text(this, Lang.t("Where") + ": " + Lang.t(whereIs(t.id)), 12, Ui.VIOLET, false), Ui.wide(this, 2));
+        }
+        return c;
+    }
+
+    private static String whereIs(String id) {
+        switch (id) {
+            case Tools.TASKS:
+                return "In a meeting: More → Task tracker";
+            case Tools.PACK:
+                return "Offered when you end a meeting, or More → Share meeting pack";
+            case Tools.NOTES:
+                return "In a meeting: More → Take meeting notes";
+            case Tools.GUIDE:
+                return "Share & See → Show my screen → Start a guide";
+            case Tools.DOCTOR:
+                return "Helping someone: More → Phone Doctor";
+            case Tools.CALL_GUARD:
+                return "Works by itself on every Allow question";
+            default:
+                return "Kindesk Fleet room → Setup recipes";
+        }
     }
 
     /**
@@ -1008,6 +1131,7 @@ public class MainActivity extends Activity {
                             .show();
                 }));
         pr.addView(profileRow(Lang.t("App permissions (remote help, mic, camera)"), v -> showReady()));
+        pr.addView(profileRow(Lang.t("Kindesk Tools"), v -> showTools()));
         pr.addView(profileRow(Lang.t("How your data is kept safe"), v -> showDataSafety()));
         pr.addView(profileRow(Lang.t("Privacy policy"), v -> showPrivacy()));
         pr.addView(profileRow(Lang.t("Delete everything on this phone"), v -> askWipe()));
