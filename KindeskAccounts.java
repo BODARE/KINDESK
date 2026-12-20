@@ -61,9 +61,13 @@ final class KindeskAccounts {
         long version = -1;
 
         Response(int code, String text) {
+            this(code, text, "text/plain; charset=utf-8");
+        }
+
+        Response(int code, String text, String type) {
             this.code = code;
             this.body = text.getBytes(StandardCharsets.UTF_8);
-            this.type = "text/plain; charset=utf-8";
+            this.type = type;
         }
 
         Response(byte[] bytes, long version) {
@@ -248,6 +252,12 @@ final class KindeskAccounts {
         String token = Account.hex(b);
         tokens.put(hash(token), new Object[]{id, System.currentTimeMillis() + TOKEN_LIFE});
         return token;
+    }
+
+    /** The account number for a sign-in token (null if none or expired), for plans. */
+    synchronized String userIdFor(String bearer) {
+        User u = userFor(bearer);
+        return u == null ? null : u.id;
     }
 
     private User userFor(String bearer) {

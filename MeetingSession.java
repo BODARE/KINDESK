@@ -821,6 +821,7 @@ final class MeetingSession implements RoomClient.Listener {
         captions.put(fromId, new String[]{text, String.valueOf(System.currentTimeMillis())});
         Ui u = ui;
         if (u != null) u.captionsChanged();
+        if (isFinal && captionLang != null && fromId != myId) translateCaption(fromId, text);
     }
 
     @Override
@@ -1176,6 +1177,50 @@ final class MeetingSession implements RoomClient.Listener {
 
     // ------------------------------------------------------------------ Kindesk Tools
 
+    // ------------------------------------------------------------------ AI mode (Kindesk Secretary)
+
+    /** Minutes the AI wrote for this meeting (null until asked). */
+    volatile String aiMinutes;
+    /** Translate other people's captions into this language ("en", "hi", "mr"), or null for off. */
+    volatile String captionLang;
+    private final java.util.concurrent.ExecutorService aiWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicInteger aiQueued = new java.util.concurrent.atomic.AtomicInteger();
+
+    String server() {
+        String s = app.getSharedPreferences("kindesk", Context.MODE_PRIVATE).getString("server", "");
+        return s == null || s.trim().isEmpty() ? Room.DEFAULT_SERVER : s;
+    }
+
+    /** What was said so far (from meeting notes, which collect live captions and chat). */
+    String transcript() {
+        String n = notesSoFar();
+        return n == null ? "" : n;
+    }
+
+    /** Translates one finished caption from someone else, in the background; the caption line then shows it. */
+    private void translateCaption(int fromId, String text) {
+        String to = captionLang;
+        if (to == null || text == null || text.trim().length() < 2 || aiQueued.get() > 4) return;
+        aiQueued.incrementAndGet();
+        aiWorker.execute(() -> {
+            try {
+                String[] r = Plans.ai(app, server(), "translate", text, null, null, to);
+                if ("ok".equals(r[0]) && r[1] != null && current == this) {
+                    captions.put(fromId, new String[] {r[1] + " \u00B7 " + to.toUpperCase(java.util.Locale.ROOT),
+                            String.valueOf(System.currentTimeMillis())});
+                    Ui u = ui;
+                    if (u != null) u.captionsChanged();
+                } else if (!"ok".equals(r[0])) {
+                    captionLang = null; // stop on an error (credits used up, AI off) instead of failing every line
+                    Ui u = ui;
+                    if (u != null) u.toast(r[1]);
+                }
+            } finally {
+                aiQueued.decrementAndGet();
+            }
+        });
+    }
+
     /** Task tracker: {who, what, by when}, in the order they were added. */
     final List<String[]> tasks = java.util.Collections.synchronizedList(new ArrayList<>());
 
@@ -1215,17 +1260,19 @@ final class MeetingSession implements RoomClient.Listener {
             b.append(p.name);
         }
         b.append("\n");
+        String ai = aiMinutes;
+        if (ai != null && !ai.trim().isEmpty()) b.append("\nAI minutes\n").append(ai.trim()).append('\n');
         String t = tasksText();
         if (!t.isEmpty()) b.append("\nTasks\n").append(t);
         String notes = notesSoFar();
-        if (notes != null && !notes.trim().isEmpty()) b.append("\nNotes\n").append(notes.trim()).append('\n');
+        if (ai == null && notes != null && !notes.trim().isEmpty()) b.append("\nNotes\n").append(notes.trim()).append('\n');
         b.append("\nMade with Kindesk · kindesk.onrender.com/get");
         return b.toString();
     }
 
     boolean hasPackContent() {
         String notes = notesSoFar();
-        return !tasks.isEmpty() || (notes != null && !notes.trim().isEmpty());
+        return !tasks.isEmpty() || aiMinutes != null || (notes != null && !notes.trim().isEmpty());
     }
 
     /** Phone Doctor: the last health report from each phone I help (target id -> report). */

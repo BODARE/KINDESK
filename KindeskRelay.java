@@ -39,6 +39,7 @@ public final class KindeskRelay {
     private final Map<Conn, Boolean> all = new ConcurrentHashMap<>();
     private final KindeskAccounts accounts = KindeskAccounts.fromEnvironment();
     private final KindeskAdmin admin = KindeskAdmin.fromEnvironment();
+    private final KindeskPro pro = KindeskPro.fromEnvironment();
 
     KindeskRelay() {
         admin.connect(() -> all.size(), bytesOut::get, () -> {
@@ -46,6 +47,13 @@ public final class KindeskRelay {
             for (RelayRoom r : rooms.values()) list.add(new KindeskAdmin.Live(1 + r.members.size(), r.started));
             return list;
         }, accounts::createdTimes);
+        admin.granter((email, plan, days) -> {
+            if (email == null || !email.contains("@")) return "Type the email of their Kindesk account.";
+            if (!plan.matches("free|care|pro|institution")) return "Unknown plan.";
+            pro.grant(Account.userIdFor(email.trim()), plan, days);
+            return "free".equals(plan) ? "Plan removed for " + email.trim() + "."
+                    : "Done: " + email.trim() + " has " + plan + " for " + days + " days.";
+        });
         Thread sampler = new Thread(() -> {
             int n = 0;
             while (true) {
@@ -527,6 +535,17 @@ public final class KindeskRelay {
             String who = WebSocket.header(head, "X-Forwarded-For");
             if (who == null) who = String.valueOf(s.getInetAddress());
             who = who.split(",")[0].trim();
+            if (path.equals("/api/plan") || path.equals("/api/ai")) {
+                // Plans and AI: the account (if signed in) and this phone's random id, never the email.
+                String userId = accounts.userIdFor(bearer);
+                Map<String, String> f = KindeskAccounts.fields(body);
+                String device = WebSocket.header(head, "X-Device");
+                if (device == null) device = f.get("device");
+                String json = path.equals("/api/plan") ? pro.planJson(userId, device == null ? "" : device)
+                        : "POST".equals(method) ? pro.ai(userId, device, f, who) : KindeskPro.error("Use POST.");
+                apiResponse(s, new KindeskAccounts.Response(200, json, "application/json; charset=utf-8"));
+                return;
+            }
             apiResponse(s, accounts.handle(method, path, bearer, WebSocket.header(head, "X-Base-Version"), body, who));
         } catch (IOException | RuntimeException e) {
             apiResponse(s, new KindeskAccounts.Response(400, "Bad request."));

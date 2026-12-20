@@ -23,7 +23,7 @@ jobs:
           mkdir -p $J $R/values $R/drawable $R/drawable-nodpi $R/mipmap-anydpi-v26 $R/xml
           for f in *.java; do
             case "$f" in
-              Desk*|KindeskRelay.java|KindeskAccounts.java) ;;   # Windows-only and server-only files
+              Desk*|KindeskRelay.java|KindeskAccounts.java|KindeskAdmin.java|KindeskPro.java) ;;   # Windows-only and server-only files
               *) mv "$f" "$J/" ;;
             esac
           done

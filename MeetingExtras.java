@@ -38,6 +38,96 @@ final class MeetingExtras {
 
     // ------------------------------------------------------------------ More menu
 
+    // ------------------------------------------------------------------ AI mode
+
+    private static String langLabel(String code) {
+        return "mr".equals(code) ? "मराठी" : "hi".equals(code) ? "हिंदी" : "English";
+    }
+
+    private static String myLang() {
+        String l = Lang.current();
+        return l == null ? "en" : l;
+    }
+
+    /** Runs one AI action away from the screen with a small "working" box, then shows the answer. */
+    private static void runAi(MeetingActivity a, String working, java.util.function.Supplier<String[]> job,
+            java.util.function.Consumer<String> ok) {
+        AlertDialog wait = new AlertDialog.Builder(a).setMessage(working).setCancelable(false).show();
+        Thread t = new Thread(() -> {
+            String[] r = job.get();
+            a.runOnUiThread(() -> {
+                wait.dismiss();
+                if ("ok".equals(r[0])) ok.accept(r[1]);
+                else new AlertDialog.Builder(a).setTitle(Lang.t("AI")).setMessage(r[1])
+                        .setPositiveButton(Lang.t("OK"), null).show();
+            });
+        }, "kindesk-ai");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static boolean needTranscript(MeetingActivity a, MeetingSession s) {
+        if (s.transcript().trim().length() >= 40) return true;
+        new AlertDialog.Builder(a)
+                .setTitle(Lang.t("Nothing to read yet"))
+                .setMessage(Lang.t("AI works from what was said. Turn on More → Take meeting notes, and ask people to turn "
+                        + "on More → Make captions of my speech. Then try again."))
+                .setPositiveButton(Lang.t("OK"), null)
+                .show();
+        return false;
+    }
+
+    static void aiMinutes(MeetingActivity a, MeetingSession s) {
+        if (!needTranscript(a, s)) return;
+        runAi(a, Lang.t("AI is writing the minutes…"),
+                () -> Plans.ai(a, s.server(), "minutes", s.transcript(), null, myLang(), null),
+                text -> {
+                    s.aiMinutes = text;
+                    new AlertDialog.Builder(a)
+                            .setTitle(Lang.t("AI minutes"))
+                            .setMessage(text + "\n\n" + Lang.t("AI can make mistakes. Check names and numbers."))
+                            .setNeutralButton(Lang.t("Close"), null)
+                            .setPositiveButton(Lang.t("Share meeting pack"), (d, w) -> sharePack(a, s.meetingPack()))
+                            .show();
+                });
+    }
+
+    static void chooseCaptionLang(MeetingActivity a, MeetingSession s) {
+        String[] codes = {"mr", "hi", "en", null};
+        String[] names = {"मराठी", "हिंदी", "English", Lang.t("Off")};
+        new AlertDialog.Builder(a)
+                .setTitle(Lang.t("Translate others' captions into"))
+                .setItems(names, (d, w) -> {
+                    s.captionLang = codes[w];
+                    if (codes[w] != null) {
+                        if (!s.showCaptions) s.showCaptions = true;
+                        Toast.makeText(a, Lang.t("Captions will appear in {name}. People must turn on their captions.",
+                                names[w]), Toast.LENGTH_LONG).show();
+                    }
+                    a.refresh();
+                })
+                .show();
+    }
+
+    static void askMeeting(MeetingActivity a, MeetingSession s) {
+        if (!needTranscript(a, s)) return;
+        EditText q = Ui.input(a, Lang.t("e.g. What price did we agree?"), InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        new AlertDialog.Builder(a)
+                .setTitle(Lang.t("Ask about this meeting"))
+                .setView(q)
+                .setNegativeButton(Lang.t("Cancel"), null)
+                .setPositiveButton(Lang.t("Ask"), (d, w) -> {
+                    String question = q.getText().toString().trim();
+                    if (question.isEmpty()) return;
+                    runAi(a, Lang.t("Looking through the meeting…"),
+                            () -> Plans.ai(a, s.server(), "ask", s.transcript(), question, myLang(), null),
+                            answer -> new AlertDialog.Builder(a).setTitle(question).setMessage(answer)
+                                    .setPositiveButton(Lang.t("OK"), null).show());
+                })
+                .show();
+    }
+
     /** Task tracker: who does what by when. Add during the meeting; share the list any time. */
     static void showTasks(MeetingActivity a, MeetingSession s) {
         LinearLayout box = new LinearLayout(a);
@@ -86,6 +176,26 @@ final class MeetingExtras {
     static void showMore(MeetingActivity a, MeetingSession s) {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
+        // AI mode (Kindesk Secretary)
+        if (!"Kindesk Fleet".equals(s.mode)) {
+            if (Tools.usable(a, Tools.AI_MINUTES)) {
+                labels.add(Lang.t("AI minutes") + (s.aiMinutes != null ? " \u2713" : ""));
+                actions.add(() -> aiMinutes(a, s));
+            }
+            if (Tools.usable(a, Tools.TRANSLATE)) {
+                labels.add(Lang.t("Translate captions") + (s.captionLang != null ? ": " + langLabel(s.captionLang) : ""));
+                actions.add(() -> chooseCaptionLang(a, s));
+            }
+            if (Tools.usable(a, Tools.ASK)) {
+                labels.add(Lang.t("Ask about this meeting"));
+                actions.add(() -> askMeeting(a, s));
+            }
+            if (!Plans.premium(a) && Tools.on(a, Tools.AI_MINUTES)) {
+                labels.add(Lang.t("AI tools (Premium)"));
+                actions.add(() -> Toast.makeText(a, Lang.t("AI minutes, translation and questions are Premium. See "
+                        + "Profile → Kindesk Plans."), Toast.LENGTH_LONG).show());
+            }
+        }
         // Kindesk Tools switched on for meetings
         if (Tools.on(a, Tools.TASKS) && !"Kindesk Fleet".equals(s.mode)) {
             labels.add(Lang.t("Task tracker") + (s.tasks.isEmpty() ? "" : " (" + s.tasks.size() + ")"));

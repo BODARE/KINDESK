@@ -86,6 +86,17 @@ final class KindeskAdmin {
         return new KindeskAdmin(System.getenv("KINDESK_ADMIN_KEY"), folder);
     }
 
+    /** Gives an account (by email) a plan for some days: set by the relay. */
+    interface Granter {
+        String grant(String email, String plan, int days);
+    }
+
+    private volatile Granter granter;
+
+    void granter(Granter g) {
+        granter = g;
+    }
+
     void connect(LongSupplier online, LongSupplier bytesOut, Supplier<List<Live>> live, Supplier<long[]> accountTimes) {
         this.online = online;
         this.bytesOut = bytesOut;
@@ -219,6 +230,39 @@ final class KindeskAdmin {
                 return;
             }
             boolean ok = valid(session);
+            if (path.equals("/admin/grant")) {
+                if (!ok || !"POST".equals(method) || granter == null) {
+                    send(s, 401, "application/json", "{\"error\":\"signed out\"}", null);
+                    return;
+                }
+                String cl = WebSocket.header(head, "Content-Length");
+                int length = cl == null ? 0 : Integer.parseInt(cl.trim());
+                if (length < 0 || length > 2048) {
+                    send(s, 413, "application/json", "{\"error\":\"too big\"}", null);
+                    return;
+                }
+                byte[] body = new byte[length];
+                int off = 0;
+                while (off < length) {
+                    int n = in.read(body, off, length - off);
+                    if (n < 0) throw new IOException("cut off");
+                    off += n;
+                }
+                Map<String, String> f = new HashMap<>();
+                for (String part : new String(body, StandardCharsets.UTF_8).split("&")) {
+                    int eq = part.indexOf('=');
+                    if (eq > 0) f.put(part.substring(0, eq), URLDecoder.decode(part.substring(eq + 1), "UTF-8"));
+                }
+                int days;
+                try {
+                    days = Math.max(1, Math.min(3650, Integer.parseInt(f.getOrDefault("days", "30").trim())));
+                } catch (NumberFormatException e) {
+                    days = 30;
+                }
+                String msg = granter.grant(f.getOrDefault("email", ""), f.getOrDefault("plan", "free"), days);
+                send(s, 200, "application/json", "{\"message\":\"" + msg.replace("\"", "'") + "\"}", null);
+                return;
+            }
             if (path.equals("/admin/data")) {
                 if (!ok) {
                     send(s, 401, "application/json", "{\"error\":\"signed out\"}", null);
@@ -553,6 +597,16 @@ final class KindeskAdmin {
             + "<div class=\"card\"><h2>Meetings running right now</h2><div class=\"sm\">Only sizes and times. Codes, names and"
             + " content are never shown here: they are locked end to end.</div><table id=\"live\"></table></div>"
             + "<div class=\"card\"><h2>Day by day</h2><table id=\"daytab\"></table></div></div>"
+            + "<div class=\"card sec\"><h2>Give a plan</h2><div class=\"sm\">For a customer who paid you directly (school, "
+            + "office, family). They must have a Kindesk account with this email.</div>"
+            + "<div style=\"display:flex;flex-wrap:wrap;gap:8px;margin-top:12px\">"
+            + "<input id=\"gEmail\" type=\"email\" placeholder=\"Email of their Kindesk account\" style=\"flex:2;min-width:200px;padding:10px;border:1px solid #E6E3F2;border-radius:10px\">"
+            + "<select id=\"gPlan\" style=\"flex:1;min-width:120px;padding:10px;border:1px solid #E6E3F2;border-radius:10px\">"
+            + "<option value=\"care\">Kindesk Care</option><option value=\"pro\">Kindesk Pro</option>"
+            + "<option value=\"institution\">Institution</option><option value=\"free\">Remove plan</option></select>"
+            + "<input id=\"gDays\" type=\"number\" value=\"30\" min=\"1\" style=\"width:90px;padding:10px;border:1px solid #E6E3F2;border-radius:10px\">"
+            + "<button id=\"gGo\" style=\"padding:10px 18px;border:0;border-radius:10px;background:#6B2BE0;color:#fff;font-weight:700\">Give plan</button>"
+            + "</div><div class=\"sm\" id=\"gMsg\" style=\"margin-top:8px\"></div></div>"
             + "<div class=\"note\" id=\"note\"></div>"
             + "</main><script>"
             + "const $=id=>document.getElementById(id);"
@@ -600,6 +654,9 @@ final class KindeskAdmin {
             + "$('vers').innerHTML='<div class=sm>Latest versions</div>'+rs.slice(0,5).map(rel=>{const c=rel.assets.reduce((s,a)=>s+a.download_count,0);"
             + "return '<span class=chip>'+esc(rel.tag_name)+' · '+fmt(c)+'</span>'}).join('')}"
             + "catch(e){$('dl').textContent='–';$('dl2').textContent='GitHub not reachable right now'}}"
+            + "document.getElementById('gGo').onclick=async()=>{const b=new URLSearchParams({email:$('gEmail').value,"
+            + "plan:$('gPlan').value,days:$('gDays').value});try{const r=await fetch('/admin/grant',{method:'POST',body:b});"
+            + "const j=await r.json();$('gMsg').textContent=j.message||j.error||'';}catch(e){$('gMsg').textContent='Failed';}};"
             + "load();gh();setInterval(load,10000);setInterval(gh,300000);"
             + "</script></body></html>";
 }
