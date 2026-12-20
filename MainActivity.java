@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         RelayLink.warmUp(server());
+        Plans.refresh(this, server(), null);
         if (!unlocked || busy || frame.getTag() == null) return;
         if (needsWelcome()) {
             if (!"auth".equals(frame.getTag())) showAuth();
@@ -85,6 +86,8 @@ public class MainActivity extends Activity {
             showReady();
         } else if ("tools".equals(frame.getTag())) {
             showTools();
+        } else if ("plans".equals(frame.getTag())) {
+            showPlans();
         }
     }
 
@@ -93,6 +96,10 @@ public class MainActivity extends Activity {
         Object tag = frame.getTag();
         if ("ready".equals(tag)) {
             readyDone();
+            return;
+        }
+        if ("plans".equals(tag)) {
+            showTools();
             return;
         }
         if ("circle".equals(tag) || "profile".equals(tag) || "tools".equals(tag)) {
@@ -793,6 +800,7 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(16), dp(12), dp(16), dp(28));
+        col.addView(planCard(), Ui.wide(this, 2));
         int ready = 0;
         for (Tools.Tool t : Tools.ALL) if (t.ready) ready++;
         col.addView(Ui.text(this, Lang.t("{name} tools ready now · more coming", String.valueOf(ready)), 13, Ui.MUTED, true));
@@ -815,6 +823,146 @@ public class MainActivity extends Activity {
         frame.addView(page);
     }
 
+    /** Your plan, AI credits this month, and a way to the plans page. */
+    private View planCard() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xFF6B2BE0, 0xFF3A1E8C});
+        g.setCornerRadius(dp(18));
+        c.setBackground(g);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        String plan = Plans.planName(Plans.plan(this));
+        c.addView(Ui.text(this, Lang.t("Your plan") + ": " + Lang.t(plan)
+                + (Plans.launch(this) ? " · " + Lang.t("Launch offer") : ""), 15, WHITE, true));
+        c.addView(Ui.text(this, Plans.launch(this)
+                ? Lang.t("All Premium tools are free until {name}.", Plans.freeUntil(this))
+                : Plans.premium(this) ? Lang.t("Premium tools included.") : Lang.t("Free tools included. Upgrade for AI and business tools."),
+                12, 0xFFE4DBFF, false), Ui.wide(this, 2));
+        int used = Plans.used(this);
+        int limit = Math.max(1, Plans.limit(this));
+        c.addView(Ui.text(this, Lang.t("AI credits this month") + ": " + used + " / " + limit, 12, 0xFFE4DBFF, true),
+                Ui.wide(this, 8));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setBackground(round(0x44FFFFFF, 99));
+        View fill = new View(this);
+        fill.setBackground(round(0xFF7FF0E5, 99));
+        bar.addView(fill, new LinearLayout.LayoutParams(0, dp(6), Math.max(0.02f, Math.min(1f, used / (float) limit))));
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, dp(6), Math.max(0f, 1f - used / (float) limit)));
+        c.addView(bar, Ui.wide(this, 4));
+        TextView go = Ui.text(this, Lang.t("See plans and recharge") + "  \u2192", 14, 0xFF7FF0E5, true);
+        go.setPadding(0, dp(10), 0, 0);
+        c.addView(go);
+        c.setClickable(true);
+        c.setOnClickListener(v -> showPlans());
+        return c;
+    }
+
+    // =================================================================== Kindesk Plans
+
+    /**
+     * Free forever: everything that costs us little. Premium: what costs money every time (AI, big servers) and
+     * business tools. Recharge with Kins for more. Payments open after the launch offer.
+     */
+    private void showPlans() {
+        frame.setTag("plans");
+        frame.removeAllViews();
+        Ui.fitSystemBars(this, Ui.VIOLET, Ui.PAPER);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Ui.PAPER);
+        LinearLayout head = Ui.header(this, Lang.t("Kindesk Plans"),
+                Lang.t("Free for families forever. Pay only for the tools that cost money."));
+        head.getChildAt(0).setOnClickListener(v -> showTools());
+        page.addView(head);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(12), dp(16), dp(28));
+        if (Plans.launch(this)) {
+            TextView offer = Ui.text(this, Lang.t("Launch offer: every Premium tool is free until {name}. No payment needed now.",
+                    Plans.freeUntil(this)), 14, 0xFF0B6B62, true);
+            offer.setBackground(round(0xFFDDF6F3, 16));
+            offer.setPadding(dp(14), dp(12), dp(14), dp(12));
+            col.addView(offer);
+        }
+        String mine = Plans.plan(this);
+        col.addView(planOption("free", "Free", Lang.t("Forever"), new String[] {
+                "Remote help for family (Allow, Stop, access levels)", "Meetings up to 40 minutes, 25 people",
+                "Share & See", "Phone Doctor, Call guard, Task tracker, Meeting pack, Guide maker",
+                "Kindesk Fleet up to 5 phones", "20 AI credits a month (translation)"}, mine), Ui.wide(this, 12));
+        col.addView(planOption("care", "Kindesk Care", "₹299 / " + Lang.t("month"), new String[] {
+                "Everything in Free", "Teach mode, Scam Radar family alert, Document reader (coming soon)",
+                "Priority help from a Kindesk Sathi", "120 AI credits a month"}, mine), Ui.wide(this, 10));
+        col.addView(planOption("pro", "Kindesk Pro", "₹499 / " + Lang.t("month"), new String[] {
+                "Everything in Free", "AI minutes, Live translation, Ask your meeting",
+                "Meetings up to 3 hours, 300 people", "Kindesk Fleet with Setup recipes, many phones",
+                "400 AI credits a month"}, mine), Ui.wide(this, 10));
+        col.addView(planOption("institution", "Institution", "₹15,000 / " + Lang.t("year"), new String[] {
+                "Pro for the whole college, school or office", "Class quiz and attendance (coming soon)",
+                "3,000 AI credits a month", "Help with setup"}, mine), Ui.wide(this, 10));
+
+        TextView kh = Ui.text(this, Lang.t("RECHARGE WITH KINS"), 12, Ui.VIOLET, true);
+        kh.setLetterSpacing(0.08f);
+        kh.setPadding(dp(4), dp(22), 0, dp(6));
+        col.addView(kh);
+        col.addView(Ui.text(this, Lang.t("Need more AI or a longer meeting just once? Recharge, like a mobile recharge."),
+                13, Ui.MUTED, false));
+        String[][] packs = {{"Chai", "₹29", "100 Kins"}, {"Popular", "₹39", "150 Kins"}, {"Family", "₹99", "420 Kins"},
+                {"Pro", "₹199", "900 Kins"}};
+        LinearLayout pr = null;
+        for (int i = 0; i < packs.length; i++) {
+            if (i % 2 == 0) {
+                pr = new LinearLayout(this);
+                col.addView(pr, Ui.wide(this, 8));
+            }
+            LinearLayout k = Ui.box(this);
+            k.addView(Ui.text(this, Lang.t(packs[i][0]), 13, Ui.MUTED, true));
+            k.addView(Ui.text(this, packs[i][1], 22, Ui.INK, true));
+            k.addView(Ui.text(this, packs[i][2], 13, Ui.VIOLET, true));
+            LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i % 2 == 1) kl.leftMargin = dp(8);
+            pr.addView(k, kl);
+        }
+        col.addView(Ui.text(this, Lang.t("1 AI minutes = 10 credits · 1 question = 3 · 1 translated caption = 1"), 12,
+                Ui.MUTED, false), Ui.wide(this, 10));
+        Button pay = bigButton(Plans.launch(this) ? Lang.t("Payments open after the launch offer")
+                : Lang.t("Pay with UPI (coming soon)"), Ui.SOFT, Ui.VIOLET);
+        pay.setOnClickListener(v -> {
+            prefs().edit().putBoolean("want_payments", true).apply();
+            Toast.makeText(this, Lang.t("We'll tell you when payments open. Until then, enjoy everything free."),
+                    Toast.LENGTH_LONG).show();
+        });
+        col.addView(pay, Ui.wide(this, 16));
+        col.addView(Ui.text(this, Lang.t("Schools and offices: write to us for an Institution plan; we turn it on for "
+                + "your account."), 12, Ui.MUTED, false), Ui.wide(this, 8));
+        scroll.addView(col);
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        frame.addView(page);
+        Plans.refresh(this, server(), () -> runOnUiThread(() -> {
+            // Show fresh numbers if the person is still here.
+        }));
+    }
+
+    private View planOption(String id, String name, String price, String[] items, String mine) {
+        LinearLayout c = Ui.box(this);
+        boolean current = id.equals(mine);
+        if (current) {
+            GradientDrawable g = round(WHITE, 18);
+            g.setStroke(dp(2), Ui.VIOLET);
+            c.setBackground(g);
+        }
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(Ui.text(this, Lang.t(name), 17, Ui.INK, true), weight());
+        top.addView(Ui.text(this, price, 15, Ui.VIOLET, true));
+        c.addView(top);
+        if (current) c.addView(Ui.text(this, "\u2713 " + Lang.t("Your plan"), 12, 0xFF0B6B62, true), Ui.wide(this, 2));
+        for (String it : items) {
+            c.addView(Ui.text(this, "•  " + Lang.t(it), 13, Ui.INK, false), Ui.wide(this, 4));
+        }
+        return c;
+    }
+
     private View toolCard(Tools.Tool t) {
         LinearLayout c = Ui.box(this);
         LinearLayout top = new LinearLayout(this);
@@ -822,9 +970,11 @@ public class MainActivity extends Activity {
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
         txt.addView(Ui.text(this, Lang.t(t.name), 16, Ui.INK, true));
-        TextView price = Ui.text(this, t.ready ? (t.price.startsWith("Free") ? Lang.t(t.price)
-                : Lang.t("Free now · later {name}", Lang.t(t.price))) : Lang.t("Coming soon") + " · " + Lang.t(t.price), 11,
-                t.ready ? 0xFF0B6B62 : 0xFF8A4705, true);
+        String label = !t.premium ? Lang.t("Free")
+                : !t.ready ? Lang.t("Coming soon") + " · " + Lang.t(t.plan)
+                : Plans.launch(this) ? Lang.t("Premium · free in the launch offer")
+                : Plans.premium(this) ? Lang.t("Included in your plan") : Lang.t("Premium") + " · " + Lang.t(t.plan);
+        TextView price = Ui.text(this, label, 11, !t.ready ? 0xFF8A4705 : t.premium ? Ui.VIOLET : 0xFF0B6B62, true);
         txt.addView(price, Ui.wide(this, 2));
         top.addView(txt, weight());
         if (!t.ready) {
@@ -840,6 +990,11 @@ public class MainActivity extends Activity {
             top.addView(want);
         } else if (Tools.CALL_GUARD.equals(t.id) || Tools.NOTES.equals(t.id)) {
             top.addView(Ui.text(this, "\u2713 " + Lang.t("Always on"), 13, 0xFF0B6B62, true));
+        } else if (t.premium && !Plans.premium(this)) {
+            Button up = Ui.button(this, Lang.t("Upgrade"), true);
+            up.setTextSize(12);
+            up.setOnClickListener(v -> showPlans());
+            top.addView(up);
         } else {
             android.widget.Switch sw = new android.widget.Switch(this);
             sw.setChecked(Tools.on(this, t.id));
@@ -869,6 +1024,12 @@ public class MainActivity extends Activity {
                 return "Helping someone: More → Phone Doctor";
             case Tools.CALL_GUARD:
                 return "Works by itself on every Allow question";
+            case Tools.AI_MINUTES:
+                return "In a meeting: More → AI minutes (turn on notes and captions first)";
+            case Tools.TRANSLATE:
+                return "In a meeting: More → Translate captions";
+            case Tools.ASK:
+                return "In a meeting: More → Ask about this meeting";
             default:
                 return "Kindesk Fleet room → Setup recipes";
         }
@@ -1132,6 +1293,7 @@ public class MainActivity extends Activity {
                 }));
         pr.addView(profileRow(Lang.t("App permissions (remote help, mic, camera)"), v -> showReady()));
         pr.addView(profileRow(Lang.t("Kindesk Tools"), v -> showTools()));
+        pr.addView(profileRow(Lang.t("Kindesk Plans") + ": " + Lang.t(Plans.planName(Plans.plan(this))), v -> showPlans()));
         pr.addView(profileRow(Lang.t("How your data is kept safe"), v -> showDataSafety()));
         pr.addView(profileRow(Lang.t("Privacy policy"), v -> showPrivacy()));
         pr.addView(profileRow(Lang.t("Delete everything on this phone"), v -> askWipe()));

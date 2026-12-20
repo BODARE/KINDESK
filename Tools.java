@@ -13,6 +13,9 @@ final class Tools {
     static final String TASKS = "tasks";
     static final String PACK = "pack";
     static final String NOTES = "notes";
+    static final String AI_MINUTES = "aiminutes";
+    static final String TRANSLATE = "translate";
+    static final String ASK = "ask";
     static final String GUIDE = "guide";
     static final String DOCTOR = "doctor";
     static final String RECIPES = "recipes";
@@ -24,16 +27,18 @@ final class Tools {
         final String name;
         final String does;
         final String forWho;
-        final String price;
+        final String plan;      // "Free", "Kindesk Care" or "Kindesk Pro"
+        final boolean premium;  // costs us money (AI, servers) or is for businesses
         final boolean ready;
 
-        Tool(String id, String module, String name, String does, String forWho, String price, boolean ready) {
+        Tool(String id, String module, String name, String does, String forWho, String plan, boolean ready) {
             this.id = id;
             this.module = module;
             this.name = name;
             this.does = does;
             this.forWho = forWho;
-            this.price = price;
+            this.plan = plan;
+            this.premium = !"Free".equals(plan);
             this.ready = ready;
         }
     }
@@ -42,25 +47,28 @@ final class Tools {
 
     static final Tool[] ALL = {
             // Meetings
+            new Tool(AI_MINUTES, "Meetings", "AI minutes",
+                    "AI writes the minutes in Marathi, Hindi or English: summary, decisions, action items, questions.",
+                    "Offices, committees, college staff", "Kindesk Pro", true),
+            new Tool(TRANSLATE, "Meetings", "Live translation",
+                    "Captions of what others say, translated into your language as they speak.",
+                    "Mixed-language teams and classes", "Kindesk Pro", true),
+            new Tool(ASK, "Meetings", "Ask your meeting",
+                    "Ask \"What price did we agree?\" and get the answer from what was said.",
+                    "Business owners, sales teams", "Kindesk Pro", true),
             new Tool(TASKS, "Meetings", "Task tracker",
                     "Note who does what by when, during the meeting. Nothing agreed gets forgotten.",
                     "Offices, teams, college staff", "Free", true),
             new Tool(PACK, "Meetings", "Meeting pack",
-                    "When the meeting ends: people, time, decisions, tasks and notes in one message, ready for WhatsApp.",
-                    "Managers, teachers, committees", "5 Kins a meeting", true),
+                    "When the meeting ends: people, time, tasks, notes and AI minutes in one message for WhatsApp.",
+                    "Managers, teachers, committees", "Free", true),
             new Tool(NOTES, "Meetings", "Smart notes",
-                    "Writes notes from live captions and picks out decisions, action items and questions.",
+                    "Writes notes from live captions on this phone and picks out decisions and action items.",
                     "Anyone who hates writing minutes", "Free", true),
-            new Tool("translate", "Meetings", "Live translation",
-                    "One person speaks Marathi, another reads English captions, and the other way round.",
-                    "Mixed-language teams and classes", "Kindesk Pro", false),
-            new Tool("ask", "Meetings", "Ask your meetings",
-                    "Ask \"What price did we agree last month?\" and get the answer from past meetings.",
-                    "Business owners, sales teams", "Kindesk Pro", false),
             // Share & See
             new Tool(GUIDE, "Share & See", "Guide maker",
-                    "Show something once while sharing; get step-by-step pictures with your words to send to 100 people.",
-                    "Trainers, HR, teachers, shops", "10 Kins a guide", true),
+                    "Show something once while sharing; get step-by-step pictures to send to 100 people.",
+                    "Trainers, HR, teachers, shops", "Free", true),
             new Tool("pointer", "Share & See", "Pointer and draw",
                     "Circle and point on the shared screen while you explain.",
                     "Teachers, sales demos", "Free", false),
@@ -70,7 +78,7 @@ final class Tools {
                     "Children helping parents, mobile shops", "Free", true),
             new Tool(CALL_GUARD, "Remote help", "Call guard",
                     "No one can be allowed to control the phone during a phone call: how screen-sharing scams work.",
-                    "Every family", "Free, always", true),
+                    "Every family", "Free", true),
             new Tool("guides", "Remote help", "Teach mode",
                     "Help once; next time arrows and voice guide Papa through the same steps alone.",
                     "Parents learning their phone", "Kindesk Care", false),
@@ -88,6 +96,18 @@ final class Tools {
                     "A live quiz on every student's phone, marks and attendance straight into a sheet.",
                     "Schools and colleges", "Kindesk Pro", false),
     };
+
+    static Tool find(String id) {
+        for (Tool t : ALL) if (t.id.equals(id)) return t;
+        return null;
+    }
+
+    /** Switched on, and allowed by the plan (Premium tools: launch offer or a paid plan). */
+    static boolean usable(Context c, String id) {
+        Tool t = find(id);
+        if (t == null || !on(c, id)) return false;
+        return !t.premium || Plans.premium(c);
+    }
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("kindesk", Context.MODE_PRIVATE);

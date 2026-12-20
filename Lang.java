@@ -348,6 +348,26 @@ final class Lang {
         put("Airplane mode", "हवाई जहाज़ मोड", "विमान मोड");
         put("Sound", "आवाज़", "आवाज");
         put("Check again", "फिर जाँचें", "पुन्हा तपासा");
+        // AI mode and plans
+        put("AI minutes", "AI मिनट्स", "AI इतिवृत्त");
+        put("Translate captions", "कैप्शन का अनुवाद", "कॅप्शनचे भाषांतर");
+        put("Ask about this meeting", "इस मीटिंग के बारे में पूछें", "या मीटिंगबद्दल विचारा");
+        put("Ask your meeting", "अपनी मीटिंग से पूछें", "तुमच्या मीटिंगला विचारा");
+        put("AI is writing the minutes…", "AI मिनट्स लिख रहा है…", "AI इतिवृत्त लिहित आहे…");
+        put("Looking through the meeting…", "मीटिंग में खोज रहे हैं…", "मीटिंगमध्ये शोधत आहे…");
+        put("AI can make mistakes. Check names and numbers.", "AI से गलती हो सकती है। नाम और आँकड़े जाँच लें।",
+                "AI कडून चूक होऊ शकते. नावे आणि आकडे तपासा.");
+        put("Kindesk Plans", "Kindesk प्लान", "Kindesk प्लॅन");
+        put("Your plan", "आपका प्लान", "तुमचा प्लॅन");
+        put("Launch offer", "लॉन्च ऑफ़र", "लॉन्च ऑफर");
+        put("AI credits this month", "इस महीने के AI क्रेडिट", "या महिन्याचे AI क्रेडिट");
+        put("See plans and recharge", "प्लान और रिचार्ज देखें", "प्लॅन आणि रिचार्ज पाहा");
+        put("Upgrade", "अपग्रेड करें", "अपग्रेड करा");
+        put("Premium · free in the launch offer", "प्रीमियम · लॉन्च ऑफ़र में मुफ़्त", "प्रीमियम · लॉन्च ऑफरमध्ये मोफत");
+        put("Free", "मुफ़्त", "मोफत");
+        put("RECHARGE WITH KINS", "Kins से रिचार्ज करें", "Kins ने रिचार्ज करा");
+        put("month", "महीना", "महिना");
+        put("year", "साल", "वर्ष");
         put("Share & See", "दिखाएँ और देखें", "दाखवा आणि पाहा");
         put("Show my screen", "मेरी स्क्रीन दिखाएँ", "माझी स्क्रीन दाखवा");
         put("See a screen", "स्क्रीन देखें", "स्क्रीन पाहा");

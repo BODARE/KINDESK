@@ -1236,7 +1236,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         }
 
         // Kindesk Tools: setup recipes
-        if (allowed >= 1 && Tools.on(this, Tools.RECIPES)) {
+        if (allowed >= 1 && Tools.usable(this, Tools.RECIPES)) {
             LinearLayout rc = Ui.box(this);
             rc.addView(Ui.text(this, Lang.t("Setup recipes"), 16, Ui.INK, true));
             String status = s.recordingRecipe

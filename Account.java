@@ -77,6 +77,11 @@ final class Account {
     }
 
     /** The one-way account number the server sees instead of the email address. */
+    /** The current sign-in token (null if signed out), sent with plan and AI requests. */
+    String token() {
+        return token;
+    }
+
     static String userIdFor(String email) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
