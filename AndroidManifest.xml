@@ -3,6 +3,7 @@
 
     <!-- Needed to send the live screen to the other phone on the same Wi-Fi / hotspot -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Keeps sharing running and shows the "Kindesk is sharing" notification with a Stop button -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />

@@ -50,6 +50,10 @@ final class MeetingSession implements RoomClient.Listener {
         default void needControlSetup(String name) {
         }
 
+        /** Phone Doctor: a health report arrived from this phone. */
+        default void doctorReady(int fromId) {
+        }
+
         /** Someone asks to control this phone but it is not sharing yet: offer "Share and allow". */
         default void askShareAndAllow(int fromId, String name) {
         }
@@ -397,8 +401,73 @@ final class MeetingSession implements RoomClient.Listener {
         if (u != null) u.onScreen(myId);
     }
 
+    // Guide maker (Share & See): while on, a picture is kept each time my shared screen settles on something new.
+    volatile boolean guideRecording;
+    final List<Bitmap> guideShots = java.util.Collections.synchronizedList(new ArrayList<>());
+    private int[] guideSig;
+    private long guideChangedAt;
+    private int[] guidePending;
+    private Bitmap guidePendingShot;
+
+    void startGuide() {
+        guideShots.clear();
+        guideSig = null;
+        guidePending = null;
+        guidePendingShot = null;
+        guideRecording = true;
+    }
+
+    private void maybeGuideShot(Bitmap preview) {
+        if (!guideRecording || preview == null || MeetingActivity.inFront || guideShots.size() >= 30) return;
+        int[] sig = signature(preview);
+        if (sig == null) return;
+        long now = System.currentTimeMillis();
+        if (guidePending == null || differ(sig, guidePending) > 6) { // still moving: wait for it to settle
+            guidePending = sig;
+            guidePendingShot = preview;
+            guideChangedAt = now;
+            return;
+        }
+        if (now - guideChangedAt < 1200 || guidePendingShot == null) return; // keep it only after it stays still
+        if (guideSig == null || differ(guidePending, guideSig) > 10) {
+            try {
+                guideShots.add(guidePendingShot.copy(Bitmap.Config.ARGB_8888, false));
+                guideSig = guidePending;
+                Ui u = ui;
+                if (u != null) u.refresh();
+            } catch (RuntimeException | OutOfMemoryError ignored) {
+                // Skip this one.
+            }
+        }
+        guidePendingShot = null;
+    }
+
+    /** A tiny grey copy of the screen, to tell whether it changed. */
+    private static int[] signature(Bitmap b) {
+        try {
+            Bitmap s = Bitmap.createScaledBitmap(b, 12, 20, true);
+            int[] px = new int[240];
+            s.getPixels(px, 0, 12, 0, 0, 12, 20);
+            if (s != b) s.recycle();
+            for (int i = 0; i < px.length; i++) {
+                int c = px[i];
+                px[i] = (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) / 3;
+            }
+            return px;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static int differ(int[] a, int[] b) {
+        long sum = 0;
+        for (int i = 0; i < a.length && i < b.length; i++) sum += Math.abs(a[i] - b[i]);
+        return (int) (sum / Math.max(1, a.length));
+    }
+
     void sendFrame(byte[] jpeg, Bitmap preview) {
         if (preview != null) screens.put(myId, preview);
+        maybeGuideShot(preview);
         client.sendScreen(jpeg);
         Ui u = ui;
         if (u != null) u.onScreen(myId);
@@ -1105,6 +1174,146 @@ final class MeetingSession implements RoomClient.Listener {
     private float downX;
     private float downY;
 
+    // ------------------------------------------------------------------ Kindesk Tools
+
+    /** Task tracker: {who, what, by when}, in the order they were added. */
+    final List<String[]> tasks = java.util.Collections.synchronizedList(new ArrayList<>());
+
+    void addTask(String who, String what, String when) {
+        if (what == null || what.trim().isEmpty()) return;
+        tasks.add(new String[] {who == null ? "" : who.trim(), what.trim(), when == null ? "" : when.trim()});
+        Ui u = ui;
+        if (u != null) u.refresh();
+    }
+
+    String tasksText() {
+        StringBuilder b = new StringBuilder();
+        synchronized (tasks) {
+            int i = 1;
+            for (String[] t : tasks) {
+                b.append(i++).append(". ").append(t[1]);
+                if (!t[0].isEmpty()) b.append(" — ").append(t[0]);
+                if (!t[2].isEmpty()) b.append(" (by ").append(t[2]).append(')');
+                b.append('\n');
+            }
+        }
+        return b.toString();
+    }
+
+    /** Meeting pack: one message with who came, how long, the tasks and the notes summary, for WhatsApp. */
+    String meetingPack() {
+        StringBuilder b = new StringBuilder();
+        java.text.DateFormat df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
+                java.text.DateFormat.SHORT);
+        long mins = Math.max(1, (System.currentTimeMillis() - startedAt) / 60_000);
+        b.append("Kindesk meeting pack\n");
+        b.append(df.format(new java.util.Date(startedAt))).append(" · ").append(mins).append(" min\n\n");
+        b.append("People: ");
+        int n = 0;
+        for (Room.Person p : people) {
+            if (n++ > 0) b.append(", ");
+            b.append(p.name);
+        }
+        b.append("\n");
+        String t = tasksText();
+        if (!t.isEmpty()) b.append("\nTasks\n").append(t);
+        String notes = notesSoFar();
+        if (notes != null && !notes.trim().isEmpty()) b.append("\nNotes\n").append(notes.trim()).append('\n');
+        b.append("\nMade with Kindesk · kindesk.onrender.com/get");
+        return b.toString();
+    }
+
+    boolean hasPackContent() {
+        String notes = notesSoFar();
+        return !tasks.isEmpty() || (notes != null && !notes.trim().isEmpty());
+    }
+
+    /** Phone Doctor: the last health report from each phone I help (target id -> report). */
+    final Map<Integer, String> doctor = new ConcurrentHashMap<>();
+
+    /** Phone Doctor fixes: a command to one phone I control (the hub checks the permission). */
+    void doctorFix(int targetId, String op) {
+        if (controlling.contains(targetId)) client.sendFleetCommand(targetId, op, "");
+    }
+
+    void askDoctor(int targetId) {
+        doctor.remove(targetId);
+        client.sendFleetCommand(targetId, "doctor", "");
+    }
+
+    /** On the phone being helped: send its health report to the helper (works in any help session). */
+    void reportDoctor(String report) {
+        if (controlledBy < 0) return;
+        client.sendFleetState("", "", "doctor:" + report);
+    }
+
+    // Setup recipes (Fleet): steps {op, arg} recorded from Fleet actions and smart taps
+    volatile boolean recordingRecipe;
+    final List<String[]> recipeSteps = java.util.Collections.synchronizedList(new ArrayList<>());
+    volatile String recipeProgress = "";
+
+    private void record(String op, String arg) {
+        if (recordingRecipe && recipeSteps.size() < 60) recipeSteps.add(new String[] {op, arg == null ? "" : arg});
+    }
+
+    /** Runs a saved recipe on every phone I control, one step every few seconds. */
+    void runRecipe(String name, List<String[]> steps) {
+        Thread t = new Thread(() -> {
+            int i = 0;
+            for (String[] st : steps) {
+                if (current != this) return;
+                i++;
+                recipeProgress = name + ": " + Lang.t("step") + " " + i + "/" + steps.size();
+                fleetCommandAll(st[0], st[1]);
+                try {
+                    Thread.sleep("click".equals(st[0]) || "scroll".equals(st[0]) ? 2500 : 4000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+            recipeProgress = name + ": " + Lang.t("done");
+            Ui u = ui;
+            if (u != null) u.refresh();
+        }, "kindesk-recipe");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    static java.util.LinkedHashMap<String, List<String[]>> loadRecipes(Context c) {
+        java.util.LinkedHashMap<String, List<String[]>> out = new java.util.LinkedHashMap<>();
+        String all = c.getSharedPreferences("kindesk", Context.MODE_PRIVATE).getString("recipes", "");
+        for (String r : all.split("\u0001")) {
+            if (r.isEmpty()) continue;
+            String[] parts = r.split("\u0002");
+            List<String[]> steps = new ArrayList<>();
+            for (int i = 1; i < parts.length; i++) {
+                String[] st = parts[i].split("\u0003", -1);
+                if (st.length == 2) steps.add(st);
+            }
+            out.put(parts[0], steps);
+        }
+        return out;
+    }
+
+    static void saveRecipe(Context c, String name, List<String[]> steps) {
+        java.util.LinkedHashMap<String, List<String[]>> all = loadRecipes(c);
+        all.put(name, new ArrayList<>(steps));
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<String, List<String[]>> e : all.entrySet()) {
+            b.append(e.getKey().replaceAll("[\u0001-\u0003]", ""));
+            for (String[] st : e.getValue()) b.append('\u0002').append(st[0]).append('\u0003').append(st[1]);
+            b.append('\u0001');
+        }
+        c.getSharedPreferences("kindesk", Context.MODE_PRIVATE).edit().putString("recipes", b.toString()).apply();
+    }
+
+    static void deleteRecipe(Context c, String name) {
+        java.util.LinkedHashMap<String, List<String[]>> all = loadRecipes(c);
+        all.remove(name);
+        c.getSharedPreferences("kindesk", Context.MODE_PRIVATE).edit().remove("recipes").apply();
+        for (Map.Entry<String, List<String[]>> e : all.entrySet()) saveRecipe(c, e.getKey(), e.getValue());
+    }
+
     /** Sends one smart command to every phone I control except {@code except}. */
     void fleetAll(int except, String op, String arg) {
         for (Integer id : controlling) {
@@ -1117,6 +1326,7 @@ final class MeetingSession implements RoomClient.Listener {
 
     /** A Fleet action from the controller's buttons: on every phone I control. */
     void fleetCommandAll(String op, String arg) {
+        record(op, arg);
         fleetMiss.clear();
         lastFleetAction = op + (arg == null || arg.isEmpty() ? "" : ": " + arg);
         fleetAll(-1, op, arg);
@@ -1127,15 +1337,20 @@ final class MeetingSession implements RoomClient.Listener {
     @Override
     public void onFleetState(int fromId, String[] st) {
         if (!controlling.contains(fromId)) return;
-        fleetStates.put(fromId, st);
+        if (st.length > 0 && !st[0].isEmpty()) fleetStates.put(fromId, st); // event-only reports keep the app name
         String ev = st.length > 2 ? st[2] : "";
         if (ev.startsWith("tap:") && mirrorAll && smartMirror && fromId == leadId) {
             String label = ev.substring(4).trim();
             if (!label.isEmpty()) {
                 fleetMiss.clear();
+                record("click", label);
                 lastFleetAction = "Tapped \"" + label + "\"";
                 fleetAll(fromId, "click", label); // the same button, found by name, on every other phone
             }
+        } else if (ev.startsWith("doctor:")) {
+            doctor.put(fromId, ev.substring(7));
+            Ui du = ui;
+            if (du != null) du.doctorReady(fromId);
         } else if (ev.startsWith("miss:")) {
             fleetMiss.put(fromId, ev.substring(5));
         } else if (ev.startsWith("done:")) {
@@ -1149,9 +1364,13 @@ final class MeetingSession implements RoomClient.Listener {
     public void onFleetCommand(int fromId, String op, String arg) {
         if (fromId != controlledBy) return; // only the person this owner allowed (the hub checks it too)
         byte a = myAccess;
+        RemoteControlService svc = RemoteControlService.instance;
+        if ("doctor".equals(op)) { // a read-only health check: fine even for Watch only
+            if (svc != null) svc.fleetCommand(op, arg);
+            return;
+        }
         if (a == Room.ACCESS_VIEW) return;
         if ("type".equals(op) && a != Room.ACCESS_FULL) return;
-        RemoteControlService svc = RemoteControlService.instance;
         if (svc != null) svc.fleetCommand(op, arg);
     }
 
@@ -1176,6 +1395,7 @@ final class MeetingSession implements RoomClient.Listener {
                 float dy = y - downY;
                 if (Math.abs(dy) > 0.10f && Math.abs(dy) >= Math.abs(dx)) {
                     lastFleetAction = dy < 0 ? "Scrolled down" : "Scrolled up";
+                    record("scroll", dy < 0 ? "down" : "up");
                     fleetAll(targetId, "scroll", dy < 0 ? "down" : "up");
                 }
             }

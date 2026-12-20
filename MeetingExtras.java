@@ -38,9 +38,63 @@ final class MeetingExtras {
 
     // ------------------------------------------------------------------ More menu
 
+    /** Task tracker: who does what by when. Add during the meeting; share the list any time. */
+    static void showTasks(MeetingActivity a, MeetingSession s) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(a, 20);
+        box.setPadding(p, Ui.dp(a, 4), p, 0);
+        String list = s.tasksText();
+        TextView now = Ui.text(a, list.isEmpty() ? Lang.t("No tasks yet. Add the first one below.") : list, 14,
+                Ui.INK, false);
+        box.addView(now);
+        EditText what = Ui.input(a, Lang.t("What needs to be done"), InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText who = Ui.input(a, Lang.t("Who (name)"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        EditText when = Ui.input(a, Lang.t("By when (e.g. Friday)"), InputType.TYPE_CLASS_TEXT);
+        box.addView(what, Ui.wide(a, 12));
+        box.addView(who, Ui.wide(a, 8));
+        box.addView(when, Ui.wide(a, 8));
+        new AlertDialog.Builder(a)
+                .setTitle(Lang.t("Task tracker"))
+                .setView(box)
+                .setNeutralButton(Lang.t("Share list"), (d, w) -> {
+                    if (s.tasks.isEmpty()) {
+                        Toast.makeText(a, Lang.t("No tasks yet."), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    sharePack(a, "Tasks from our Kindesk meeting\n\n" + s.tasksText());
+                })
+                .setNegativeButton(Lang.t("Close"), null)
+                .setPositiveButton(Lang.t("Add task"), (d, w) -> {
+                    s.addTask(who.getText().toString(), what.getText().toString(), when.getText().toString());
+                    showTasks(a, s);
+                })
+                .show();
+    }
+
+    /** Sends text through WhatsApp or any app the person picks. */
+    static void sharePack(Context a, String text) {
+        android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(android.content.Intent.EXTRA_TEXT, text);
+        android.content.Intent chooser = android.content.Intent.createChooser(send, Lang.t("Share meeting pack"));
+        if (!(a instanceof android.app.Activity)) chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        a.startActivity(chooser);
+    }
+
     static void showMore(MeetingActivity a, MeetingSession s) {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
+        // Kindesk Tools switched on for meetings
+        if (Tools.on(a, Tools.TASKS) && !"Kindesk Fleet".equals(s.mode)) {
+            labels.add(Lang.t("Task tracker") + (s.tasks.isEmpty() ? "" : " (" + s.tasks.size() + ")"));
+            actions.add(() -> showTasks(a, s));
+        }
+        if (Tools.on(a, Tools.PACK) && s.hasPackContent()) {
+            labels.add(Lang.t("Share meeting pack"));
+            actions.add(() -> sharePack(a, s.meetingPack()));
+        }
         if (s.amMod() || "Kindesk Fleet".equals(s.mode)) {
             int phones = 0;
             for (Room.Person p : s.people) if (p.id != s.myId && p.isPhone()) phones++;
