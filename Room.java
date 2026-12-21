@@ -65,6 +65,23 @@ final class Room {
     // Kindesk Fleet, smart mode (works on phones of different models):
     static final byte FLEET_CMD = 37;       // controller -> phone it controls: int target + UTF-8 "op\targ"
                                             //   (click a button by its name, scroll, open a link or app, type)
+    static final byte POINTER = 39;         // client -> hub: int screen owner + PT_ kind + colour + points | hub -> room: int from + same
+    static final byte FILE = 40;            // client -> hub: int target (-1 all) + FL_ kind + data | hub -> receivers: int from + same
+    static final byte QUIZ = 41;            // class quiz: see QZ_ codes
+    static final byte PT_STROKE = 0;        // points: short x, short y (0..10000 of the screen)
+    static final byte PT_TAP = 1;           // one point: "tap here"
+    static final byte PT_CLEAR = 2;
+    static final int MAX_POINTER_POINTS = 240;
+    static final byte FL_OFFER = 0;         // int file id + long size + UTF-8 "name\tmime"
+    static final byte FL_CHUNK = 1;         // int file id + int offset + bytes
+    static final byte FL_DONE = 2;          // int file id
+    static final byte FL_CANCEL = 3;        // int file id
+    static final int FILE_CHUNK = 32 * 1024;
+    static final long MAX_FILE = 25L * 1024 * 1024;
+    static final byte QZ_START = 0;         // host -> hub -> all: int id + seconds + UTF-8 "question\topt1\topt2.."
+    static final byte QZ_ANSWER = 1;        // member -> hub: int id + option | hub -> mods: int id + int answered
+    static final byte QZ_END = 2;           // host -> hub: int id + correct option
+    static final byte QZ_RESULT = 3;        // hub -> all: int id + correct + n + n ints (counts) + UTF-8 "name\tpoints\n.."
     static final byte FLEET_STATE = 38;     // phone -> controllers: UTF-8 "app\tscreen\tevent" (what it shows now)           // hub -> member (Kindesk Fleet): int slowest screen gap in ms, to save data
 
     // Host commands (HOST_CMD). Co-hosts may use all of them except HC_COHOST.

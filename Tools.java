@@ -70,8 +70,8 @@ final class Tools {
                     "Show something once while sharing; get step-by-step pictures to send to 100 people.",
                     "Trainers, HR, teachers, shops", "Free", true),
             new Tool("pointer", "Share & See", "Pointer and draw",
-                    "Circle and point on the shared screen while you explain.",
-                    "Teachers, sales demos", "Free", false),
+                    "Draw a circle or show \"tap here\" on the shared screen. On a helped phone it shows on top of "
+                            + "their apps.", "Helpers, teachers, sales demos", "Free", true),
             // Remote help
             new Tool(DOCTOR, "Remote help", "Phone Doctor",
                     "Battery, storage, mobile data, Wi-Fi and sound of the other phone in one look, with one-tap fixes.",
@@ -80,21 +80,25 @@ final class Tools {
                     "No one can be allowed to control the phone during a phone call: how screen-sharing scams work.",
                     "Every family", "Free", true),
             new Tool("guides", "Remote help", "Teach mode",
-                    "Help once; next time arrows and voice guide Papa through the same steps alone.",
-                    "Parents learning their phone", "Kindesk Care", false),
+                    "Help once: every step you tap is saved on Papa's phone as numbered pictures with a red circle "
+                            + "where to tap. Next time he follows the guide alone.",
+                    "Parents learning their phone", "Free", true),
             new Tool("scamradar", "Remote help", "Scam Radar family alert",
-                    "If a scam-like moment happens on Papa's phone, his son gets an alert at once.",
-                    "Children living away from parents", "Kindesk Care", false),
+                    "If someone outside the family asks to control Papa's phone, or the screen is shared during a "
+                            + "phone call, everyone in his circle gets an alert. Locked: the server can't read it.",
+                    "Children living away from parents", "Free", true),
             new Tool("docreader", "Remote help", "Document reader",
-                    "Papa shows a paper to the camera; the numbers and names are read clearly for the helper.",
-                    "Form filling for parents", "Kindesk Care", false),
+                    "A photo of a bill, letter or form (or the shared screen) is read and explained in Marathi, Hindi "
+                            + "or English, read aloud, with a warning first if it looks like a scam.",
+                    "Parents, form filling, bills", "Kindesk Care", true),
             // Fleet
             new Tool(RECIPES, "Kindesk Fleet", "Setup recipes",
                     "Do a setup once and save it as a recipe; next time run it on every phone with one tap.",
                     "Colleges, CSC centres, companies", "Kindesk Pro", true),
             new Tool("classquiz", "Kindesk Fleet", "Class quiz and attendance",
-                    "A live quiz on every student's phone, marks and attendance straight into a sheet.",
-                    "Schools and colleges", "Kindesk Pro", false),
+                    "A live quiz on every student's phone with a timer, points for speed and a top-10 board. Share "
+                            + "results and who was present in one tap.",
+                    "Schools, colleges, trainers", "Kindesk Pro", true),
     };
 
     static Tool find(String id) {

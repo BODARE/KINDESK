@@ -94,6 +94,15 @@ final class RoomClient {
         }
 
         /** A pen stroke (stroke != null) or a cleared board (op == Room.WB_CLEAR). */
+        default void onPointer(int fromId, int owner, byte kind, int color, short[] points) {
+        }
+
+        default void onFile(int fromId, int target, byte kind, byte[] body, int offset) {
+        }
+
+        default void onQuiz(byte[] body) {
+        }
+
         default void onWhiteboard(int fromId, byte op, Room.Stroke stroke) {
         }
     }
@@ -259,6 +268,26 @@ final class RoomClient {
                     case Room.POLL:
                         listener.onPoll(Room.decodePoll(body));
                         break;
+                    case Room.POINTER:
+                        if (body.length >= 10) {
+                            java.nio.ByteBuffer pb = java.nio.ByteBuffer.wrap(body);
+                            int from = pb.getInt();
+                            int owner = pb.getInt();
+                            byte ptKind = pb.get();
+                            int color = pb.get() & 0xFF;
+                            int n = Math.min(Room.MAX_POINTER_POINTS, pb.remaining() / 4);
+                            short[] pts = new short[n * 2];
+                            for (int i = 0; i < pts.length; i++) pts[i] = pb.getShort();
+                            listener.onPointer(from, owner, ptKind, color, pts);
+                        }
+                        break;
+                    case Room.FILE:
+                        if (body.length >= 9) listener.onFile(Room.readInt(body),
+                                java.nio.ByteBuffer.wrap(body, 4, 4).getInt(), body[8], body, 9);
+                        break;
+                    case Room.QUIZ:
+                        if (body.length >= 5) listener.onQuiz(body);
+                        break;
                     case Room.WHITEBOARD:
                         if (body.length >= 5) {
                             int from = Room.readInt(body);
@@ -346,10 +375,18 @@ final class RoomClient {
                     wake.drainPermits();
                     drain();
                     byte[] screen = pendingScreen.getAndSet(null);
-                    if (screen != null) channel.sendSealed(screen);
+                    if (screen != null) {
+                        long t0 = System.nanoTime();
+                        channel.sendSealed(screen);
+                        measure(screen.length, t0);
+                    }
                     drain();
                     byte[] camera = pendingCamera.getAndSet(null);
-                    if (camera != null) channel.sendSealed(camera);
+                    if (camera != null) {
+                        long t0 = System.nanoTime();
+                        channel.sendSealed(camera);
+                        measure(camera.length, t0);
+                    }
                     drain();
                 }
             } catch (Exception ignored) {
@@ -382,7 +419,7 @@ final class RoomClient {
         SecureChannel.Sealer s = sealer;
         if (!open || s == null) return;
         try {
-            pendingScreen.set(s.seal(Room.SCREEN, jpeg));
+            countPicture(pendingScreen.getAndSet(s.seal(Room.SCREEN, jpeg)) != null);
             wake.release();
         } catch (IOException ignored) {
             // Could not lock picture.
@@ -394,11 +431,42 @@ final class RoomClient {
         SecureChannel.Sealer s = sealer;
         if (!open || s == null) return;
         try {
-            pendingCamera.set(s.seal(Room.CAMERA, jpeg));
+            countPicture(pendingCamera.getAndSet(s.seal(Room.CAMERA, jpeg)) != null);
             wake.release();
         } catch (IOException ignored) {
             // Could not lock picture.
         }
+    }
+
+    // How fast my pictures leave the phone: if the network can't keep up, pictures are skipped and get smaller.
+    private volatile int upKbps = 2000;
+    private volatile int skippedPct;
+    private int pictures;
+    private int skipped;
+
+    private void measure(int bytes, long startNanos) {
+        if (bytes < 6000) return;
+        long us = Math.max(1, (System.nanoTime() - startNanos) / 1000);
+        int kbps = (int) Math.min(20000, bytes * 8L * 1000 / us);
+        upKbps = (upKbps * 3 + kbps) / 4;
+    }
+
+    private synchronized void countPicture(boolean replacedUnsent) {
+        pictures++;
+        if (replacedUnsent) skipped++;
+        if (pictures >= 16) {
+            skippedPct = (skippedPct + skipped * 100 / pictures) / 2;
+            pictures = 0;
+            skipped = 0;
+        }
+    }
+
+    /** 0 good, 1 slow, 2 weak. */
+    int netLevel() {
+        int q = queue.size();
+        if (upKbps < 300 || skippedPct > 60 || q > 120) return 2;
+        if (upKbps < 900 || skippedPct > 30 || q > 50) return 1;
+        return 0;
     }
 
     void sendAudio(byte[] pcm) {
@@ -523,6 +591,27 @@ final class RoomClient {
     void sendStroke(int color, float width, float[] points) {
         byte[] stroke = Room.encodeStroke(color, width, points);
         enqueue(Room.WHITEBOARD, java.nio.ByteBuffer.allocate(1 + stroke.length).put(Room.WB_STROKE).put(stroke).array());
+    }
+
+    /** A line or a "tap here" on someone's shared screen. Points are 0..10000 across and down. */
+    void sendPointer(int owner, byte kind, int color, short[] points) {
+        int n = points == null ? 0 : Math.min(Room.MAX_POINTER_POINTS, points.length / 2);
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(6 + n * 4).putInt(owner).put(kind).put((byte) color);
+        for (int i = 0; i < n * 2; i++) b.putShort(points[i]);
+        enqueue(Room.POINTER, b.array());
+    }
+
+    /** True while there is room to send another file piece without holding up voice and controls. */
+    boolean roomForFile() {
+        return open && queue.remainingCapacity() > 160;
+    }
+
+    void sendFilePart(int target, byte kind, byte[] data) {
+        enqueue(Room.FILE, java.nio.ByteBuffer.allocate(5 + data.length).putInt(target).put(kind).put(data).array());
+    }
+
+    void sendQuiz(byte[] body) {
+        enqueue(Room.QUIZ, body);
     }
 
     /** Asks the meeting for everything already drawn (when opening the whiteboard). */

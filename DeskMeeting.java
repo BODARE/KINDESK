@@ -119,6 +119,10 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
     private final JButton boardButton = DeskApp.button("Whiteboard", DeskApp.INK_2, DeskApp.PAPER);
     private final JButton pollButton = DeskApp.button("Poll", DeskApp.INK_2, DeskApp.PAPER);
     private final JButton fullButton = DeskApp.button("Full screen", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton fileButton = DeskApp.button("Send file", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton quizButton = DeskApp.button("Class quiz", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton drawButton = DeskApp.button("Draw", DeskApp.INK_2, DeskApp.PAPER);
+    private DeskTools tools;
 
     private final JPanel grid = new JPanel();
     private final CardLayout cards = new CardLayout();
@@ -146,6 +150,13 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         this.hub = hub;
         this.server = server;
         this.client = new RoomClient(this);
+        this.tools = new DeskTools(this, client, id -> {
+            Room.Person p;
+            synchronized (people) {
+                p = people.get(id);
+            }
+            return p == null ? "Someone" : p.name;
+        }, this::showToast);
         this.facade = new Facade();
         this.side = new DeskExtras.SidePanel(facade);
         setIconImages(DeskApp.logoIcons());
@@ -238,7 +249,26 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         focusTitle.setBorder(new EmptyBorder(0, 8, 0, 0));
         focusBar.add(focusTitle, BorderLayout.CENTER);
         controlButton.addActionListener(e -> onControlButton());
-        focusBar.add(controlButton, BorderLayout.EAST);
+        JPanel focusRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        focusRight.setOpaque(false);
+        drawButton.setToolTipText("Draw or show \"tap here\" on this screen. Everyone sees it. Right-click clears.");
+        drawButton.addActionListener(e -> {
+            tools.drawing = !tools.drawing;
+            drawButton.setText(tools.drawing ? "Drawing: click to stop" : "Draw");
+            drawButton.setBackground(tools.drawing ? DeskApp.RED : DeskApp.INK_2);
+        });
+        drawButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isRightMouseButton(e) && focusId >= 0) {
+                    tools.clear(focusId);
+                    focusTile.repaint();
+                }
+            }
+        });
+        focusRight.add(drawButton);
+        focusRight.add(controlButton);
+        focusBar.add(focusRight, BorderLayout.EAST);
         focus.add(focusBar, BorderLayout.NORTH);
         focusTile.setBorder(new EmptyBorder(0, 12, 8, 12));
         installRemoteInput(focusTile);
@@ -276,6 +306,8 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             updateExtraButtons();
         });
         breakoutButton.addActionListener(e -> openBreakout());
+        fileButton.addActionListener(e -> tools.pickAndSend(people, myId));
+        quizButton.addActionListener(e -> tools.startQuiz());
         JButton leave = DeskApp.button(hub != null ? "End meeting" : "Leave", DeskApp.RED, DeskApp.PAPER);
         leave.addActionListener(e -> askToLeave());
         row1.add(micButton);
@@ -284,6 +316,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         row1.add(peopleButton);
         row1.add(handButton);
         row1.add(reactButton);
+        row1.add(fileButton);
         row2.add(viewButton);
         row2.add(boardButton);
         row2.add(pollButton);
@@ -292,6 +325,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         row2.add(notesButton);
         row2.add(webinarButton);
         row2.add(breakoutButton);
+        row2.add(quizButton);
         row2.add(fullButton);
         row2.add(leave);
         buttons.add(row1);
@@ -653,16 +687,29 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             @Override
             public void mousePressed(MouseEvent e) {
                 tile.requestFocusInWindow();
+                if (draw(Room.IN_DOWN, e)) return;
                 sendMouse(Room.IN_DOWN, e, buttonCode(e));
             }
 
             @Override
             public void mouseReleased(MouseEvent e) {
+                if (draw(Room.IN_UP, e)) return;
                 sendMouse(Room.IN_UP, e, buttonCode(e));
+            }
+
+            private boolean draw(int action, MouseEvent e) {
+                if (!tools.drawing || focusId < 0) return false;
+                tools.mouse(focusId, action, focusTile.toScreen(e.getX(), e.getY()), e.getX(), e.getY());
+                focusTile.repaint();
+                return true;
             }
 
             @Override
             public void mouseMoved(MouseEvent e) {
+                if (tools.drawing) {
+                    if ((e.getModifiersEx() & MouseEvent.BUTTON1_DOWN_MASK) != 0) draw(Room.IN_MOVE, e);
+                    return;
+                }
                 long now = System.currentTimeMillis();
                 if (now - lastMoveSent < 30) return;
                 lastMoveSent = now;
@@ -1196,6 +1243,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         webinarButton.setText(webinar() ? "End webinar" : "Webinar");
         webinarButton.setBackground(webinar() ? DeskApp.VIOLET : DeskApp.INK_2);
         breakoutButton.setVisible(mod && !webinar());
+        quizButton.setVisible(mod);
         breakoutButton.setText(Room.breakoutCount(flags) > 0 ? "Breakout rooms (open)" : "Breakout rooms");
         captionsButton.setText(showCaptions ? "Captions: on" : "Captions: off");
     }
@@ -1421,6 +1469,26 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
     }
 
     @Override
+    public void onPointer(int fromId, int owner, byte kind, int color, short[] points) {
+        tools.received(owner, kind, color, points);
+        SwingUtilities.invokeLater(() -> {
+            if (focusId == owner) focusTile.repaint();
+            Tile t = tiles.get(owner);
+            if (t != null) t.repaint();
+        });
+    }
+
+    @Override
+    public void onFile(int fromId, int target, byte kind, byte[] body, int offset) {
+        tools.received(fromId, kind, body, offset);
+    }
+
+    @Override
+    public void onQuiz(byte[] body) {
+        tools.quizMessage(body);
+    }
+
+    @Override
     public void onWhiteboard(int fromId, byte op, Room.Stroke stroke) {
         SwingUtilities.invokeLater(() -> {
             if (board != null && board.isVisible()) {
@@ -1491,6 +1559,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
                 int iy = (h - ih) / 2;
                 g.drawImage(img, ix, iy, iw, ih, null);
                 imageRect = camOnly ? null : new Rectangle(ix + pad, iy, iw, ih);
+                if (!camOnly) tools.paint(g, personId, new Rectangle(ix, iy, iw, ih));
                 if (!camOnly && cam != null) {
                     // Camera as a small picture in the corner of the shared screen.
                     int cw = Math.max(80, (int) (w * (big ? 0.22 : 0.3)));

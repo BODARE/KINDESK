@@ -49,11 +49,15 @@ final class CameraCapture {
     private boolean front;
     private long lastAt;
     private volatile boolean running;
+    /** Back camera chosen (Flip camera). Remembered for the rest of the app session. */
+    static volatile boolean useBack;
+    private Sink sink;
 
     /** Needs the camera permission already granted. */
     void start(Context context, Sink sink) {
         if (running) return;
         running = true;
+        this.sink = sink;
         thread = new HandlerThread("kindesk-camera");
         thread.start();
         handler = new Handler(thread.getLooper());
@@ -66,7 +70,8 @@ final class CameraCapture {
             String chosen = null;
             for (String id : cm.getCameraIdList()) {
                 Integer facing = cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
-                if (facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT) {
+                int want = useBack ? CameraCharacteristics.LENS_FACING_BACK : CameraCharacteristics.LENS_FACING_FRONT;
+                if (facing != null && facing == want) {
                     chosen = id;
                     break;
                 }
@@ -169,7 +174,9 @@ final class CameraCapture {
             image = r.acquireLatestImage();
             if (image == null) return;
             long now = SystemClock.uptimeMillis();
-            if (now - lastAt < GAP_MS) return;
+            MeetingSession ms = MeetingSession.current;
+            int level = ms == null ? 0 : ms.netLevel();
+            if (now - lastAt < (level == 2 ? GAP_MS * 2 : GAP_MS)) return;
             lastAt = now;
             int w = image.getWidth();
             int h = image.getHeight();
@@ -187,7 +194,14 @@ final class CameraCapture {
             Bitmap upright = Bitmap.createBitmap(raw, 0, 0, raw.getWidth(), raw.getHeight(), m, true);
             if (upright != raw) raw.recycle();
             ByteArrayOutputStream jpeg = new ByteArrayOutputStream(48 * 1024);
-            upright.compress(Bitmap.CompressFormat.JPEG, 55, jpeg);
+            if (level == 2) {
+                Bitmap half = Bitmap.createScaledBitmap(upright, Math.max(1, upright.getWidth() / 2),
+                        Math.max(1, upright.getHeight() / 2), true);
+                half.compress(Bitmap.CompressFormat.JPEG, 40, jpeg);
+                if (half != upright) half.recycle();
+            } else {
+                upright.compress(Bitmap.CompressFormat.JPEG, level == 1 ? 45 : 55, jpeg);
+            }
             sink.onPicture(jpeg.toByteArray(), upright);
         } catch (Exception ignored) {
             // Skip this picture.
@@ -223,6 +237,27 @@ final class CameraCapture {
             }
         }
         return out;
+    }
+
+    /** Front ↔ back camera, without stopping the meeting's camera. */
+    void flip(Context context) {
+        useBack = !useBack;
+        Handler h = handler;
+        Sink s = sink;
+        if (h == null || s == null || !running) return;
+        h.post(() -> {
+            try {
+                if (session != null) session.close();
+            } catch (Exception ignored) {
+                // Already closed.
+            }
+            session = null;
+            if (device != null) device.close();
+            device = null;
+            if (reader != null) reader.close();
+            reader = null;
+            if (running) open(context, s);
+        });
     }
 
     void stop() {

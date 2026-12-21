@@ -535,6 +535,12 @@ public final class KindeskRelay {
             String who = WebSocket.header(head, "X-Forwarded-For");
             if (who == null) who = String.valueOf(s.getInetAddress());
             who = who.split(",")[0].trim();
+            if (path.equals("/api/alert")) {
+                String json = "POST".equals(method) ? pro.alert(KindeskAccounts.fields(body), who)
+                        : KindeskPro.error("Use POST.");
+                apiResponse(s, new KindeskAccounts.Response(200, json, "application/json; charset=utf-8"));
+                return;
+            }
             if (path.equals("/api/plan") || path.equals("/api/ai")) {
                 // Plans and AI: the account (if signed in) and this phone's random id, never the email.
                 String userId = accounts.userIdFor(bearer);

@@ -176,6 +176,36 @@ final class MeetingExtras {
     static void showMore(MeetingActivity a, MeetingSession s) {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
+        // Quick basics first: hand, camera flip, data saver
+        labels.add(Lang.t(s.handUp ? "Lower my hand" : "Raise my hand"));
+        actions.add(() -> {
+            s.setHand(!s.handUp);
+            Toast.makeText(a, Lang.t(s.handUp ? "Hand raised" : "Hand lowered"), Toast.LENGTH_SHORT).show();
+            a.refresh();
+        });
+        if (s.cameraOn) {
+            labels.add(Lang.t(CameraCapture.useBack ? "Flip to front camera" : "Flip to back camera"));
+            actions.add(() -> a.startService(new android.content.Intent(a, MeetingService.class)
+                    .setAction(MeetingService.ACTION_CAMERA_FLIP)));
+        }
+        labels.add(Lang.t("Send a file") + (s.sendingFile != null ? " (" + s.sendingPercent + "%)" : ""));
+        actions.add(() -> MeetingTools.pickFile(a));
+        if (s.amMod() && Tools.usable(a, "classquiz")) {
+            MeetingSession.Quiz qz = s.quiz;
+            boolean running = qz != null && qz.myCorrectOption >= 0 && qz.correct < 0;
+            labels.add(Lang.t(running ? "Class quiz: show answers" : "Class quiz"));
+            actions.add(() -> {
+                if (running) MeetingTools.showQuiz(a, s);
+                else MeetingTools.quizSetup(a, s);
+            });
+        }
+        labels.add(Lang.t("Data saver") + ": " + Lang.t(s.dataSaver ? "On" : "Off"));
+        actions.add(() -> {
+            s.dataSaver = !s.dataSaver;
+            Toast.makeText(a, Lang.t(s.dataSaver ? "Data saver on: smaller pictures, less mobile data."
+                    : "Data saver off: full-quality pictures."), Toast.LENGTH_LONG).show();
+            a.refresh();
+        });
         // AI mode (Kindesk Secretary)
         if (!"Kindesk Fleet".equals(s.mode)) {
             if (Tools.usable(a, Tools.AI_MINUTES)) {
@@ -233,11 +263,6 @@ final class MeetingExtras {
         labels.add("Participants (" + s.people.size() + ")" + (s.amMod() && !s.waitList.isEmpty()
                 ? " · " + s.waitList.size() + " waiting" : ""));
         actions.add(() -> a.openPanel(PEOPLE));
-        labels.add(s.handUp ? "Lower my hand" : "Raise my hand");
-        actions.add(() -> {
-            s.setHand(!s.handUp);
-            Toast.makeText(a, s.handUp ? "Hand raised" : "Hand lowered", Toast.LENGTH_SHORT).show();
-        });
         labels.add("Send a reaction");
         actions.add(() -> showReactions(a, s));
         labels.add("Whiteboard");

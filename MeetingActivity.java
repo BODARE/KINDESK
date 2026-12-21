@@ -2029,6 +2029,11 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         countView = Ui.text(this, "", 13, 0xFFC9C5E8, false);
         countView.setPadding(Ui.dp(this, 8), 0, 0, 0);
         sub.addView(countView);
+        netChip = Ui.text(this, "", 12, 0xFFFFD166, true);
+        netChip.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        netChip.setMaxLines(1);
+        sub.addView(netChip);
+        updateNetChip(s);
         t.addView(sub);
         bar.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         bar.addView(roundIcon(Icon.LINK, 0, v -> shareInvite(s), Lang.t("Invite people")));
@@ -2158,9 +2163,99 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             long sec = (System.currentTimeMillis() - s.startedAt) / 1000;
             timerView.setText(sec >= 3600 ? String.format(java.util.Locale.ROOT, "%d:%02d:%02d", sec / 3600,
                     sec / 60 % 60, sec % 60) : String.format(java.util.Locale.ROOT, "%02d:%02d", sec / 60, sec % 60));
+            updateNetChip(s);
             timerView.postDelayed(this, 1000);
         }
     };
+
+    private TextView netChip;
+
+    /** A small yellow note in the top bar: weak network, data saver, or paused for a phone call. */
+    private void updateNetChip(MeetingSession s) {
+        if (netChip == null || s == null) return;
+        String t = "";
+        if (s.pausedForCall) t = "\u260E " + Lang.t("On a phone call · mic paused");
+        else if (s.dataSaver) t = "\u25BC " + Lang.t("Data saver");
+        else if (s.netLevel() == 2) t = "\u25BC " + Lang.t("Weak network · saving data");
+        netChip.setText(t);
+        netChip.setVisibility(t.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    // ------------------------------------------------------------------ picture-in-picture (small window over other apps)
+
+    private ImageView pipView;
+    private TextView pipLabel;
+
+    /** When Kindesk itself opens something (file picker, share-screen question, settings), no small window. */
+    private long selfLaunchAt;
+
+    @Override
+    public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
+        selfLaunchAt = System.currentTimeMillis();
+        super.startActivityForResult(intent, requestCode, options);
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (System.currentTimeMillis() - selfLaunchAt < 2000) return;
+        MeetingSession s = MeetingSession.current;
+        // Not while sharing my screen or being helped: the small window would cover what others need to see.
+        if (s == null || remoteMode || s.sharing || s.controlledBy >= 0 || s.fleetGap > 0 || returnAfterAnswer) return;
+        if (Build.VERSION.SDK_INT < 26
+                || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return;
+        try {
+            enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(new android.util.Rational(3, 4)).build());
+        } catch (RuntimeException ignored) {
+            // This phone doesn't allow it.
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration config) {
+        super.onPictureInPictureModeChanged(inPip, config);
+        MeetingSession s = MeetingSession.current;
+        if (inPip) {
+            panel = null;
+            root.removeAllViews();
+            FrameLayout f = new FrameLayout(this);
+            f.setBackgroundColor(Ui.INK);
+            pipView = new ImageView(this);
+            pipView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            f.addView(pipView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            pipLabel = Ui.text(this, "", 11, Ui.PAPER, true);
+            pipLabel.setShadowLayer(4, 0, 1, 0xFF000000);
+            pipLabel.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), Ui.dp(this, 4));
+            f.addView(pipLabel, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
+            root.addView(f, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT));
+            updatePip(s);
+        } else {
+            pipView = null;
+            pipLabel = null;
+            if (s != null) {
+                shownPeopleKey = "";
+                showMeeting();
+            }
+        }
+    }
+
+    /** Who the small window shows: the person I picked, else whoever shares, else whoever talks. */
+    private void updatePip(MeetingSession s) {
+        if (pipView == null || s == null) return;
+        int pick = -1;
+        if (focusId >= 0 && focusId != s.myId) pick = focusId;
+        if (pick < 0) for (Integer id : s.screens.keySet()) if (id != s.myId) { pick = id; break; }
+        if (pick < 0) for (Integer id : s.speaking) if (id != s.myId && s.cameras.containsKey(id)) { pick = id; break; }
+        if (pick < 0) for (Integer id : s.cameras.keySet()) if (id != s.myId) { pick = id; break; }
+        Bitmap b = pick < 0 ? null : s.screens.get(pick) != null ? s.screens.get(pick) : s.cameras.get(pick);
+        if (b != null) pipView.setImageBitmap(b);
+        Room.Person p = pick < 0 ? null : s.person(pick);
+        pipLabel.setText(p != null ? p.name : Lang.t("Kindesk meeting") + " · " + s.people.size());
+    }
 
     private void startTimer(MeetingSession s) {
         if (timerView == null) return;
@@ -2416,6 +2511,8 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             onFocusTouch(e);
             return true;
         });
+        pointerView = null;
+        if (p.sharing && focusImage != null) addPointerLayer(big, focusImage, p.id, p.isPhone());
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         blp.leftMargin = pad;
         blp.rightMargin = pad;
@@ -2558,6 +2655,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         });
         stage.addView(img, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+        addPointerLayer(stage, img, p.id, true);
         if (b == null) {
             TextView loading = Ui.centered(this, Lang.t("Connecting to {name}'s screen…", p.name), 15, 0xFFC9C5E8, false);
             focusOverlay = loading;
@@ -2765,14 +2863,43 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 Lang.t("All screens"),
                 Lang.t(s.isHost ? "End session" : "Leave"),
                 Lang.t("Sound") + ": " + Lang.t(AudioRoute.name(AudioRoute.current())),
+                Lang.t("Read & explain this screen (AI)"),
+                Lang.t("Send a file"),
+                Lang.t(s.teachingOn.contains(focusId) ? "Teach mode: stop and save guide" : "Teach mode: save my steps "
+                        + "as a guide"),
                 doc ? Lang.t("Phone Doctor") : null};
-        if (!doc) items = java.util.Arrays.copyOf(items, 6);
-        new AlertDialog.Builder(this).setItems(items, (d, w) -> {
+        if (!doc) items = java.util.Arrays.copyOf(items, 9);
+        if (!in) items[8] = null;
+        java.util.List<String> shown = new java.util.ArrayList<>();
+        java.util.List<Integer> map = new java.util.ArrayList<>();
+        for (int i = 0; i < items.length; i++) {
+            if (items[i] == null) continue;
+            if (i == 6 && !Tools.usable(this, "docreader")) continue;
+            if (i == 8 && !Tools.on(this, "guides")) continue;
+            shown.add(items[i]);
+            map.add(i);
+        }
+        new AlertDialog.Builder(this).setItems(shown.toArray(new String[0]), (d, which) -> {
+            int w = map.get(which);
             if (w == 5) {
                 chooseAudio();
                 return;
             }
             if (w == 6) {
+                Bitmap shot = s.screens.get(focusId);
+                if (shot == null) Toast.makeText(this, Lang.t("No picture of the screen yet."), Toast.LENGTH_SHORT).show();
+                else DocReader.explain(this, s.server(), shot);
+                return;
+            }
+            if (w == 7) {
+                MeetingTools.pickFile(this);
+                return;
+            }
+            if (w == 8) {
+                MeetingTools.toggleTeach(this, s, focusId);
+                return;
+            }
+            if (w == 9) {
                 s.askDoctor(focusId);
                 Toast.makeText(this, Lang.t("Checking the phone…"), Toast.LENGTH_SHORT).show();
                 return;
@@ -2837,7 +2964,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 .show();
     }
 
-    private void saveGuide(String name, java.util.List<Bitmap> shots) {
+    void saveGuide(String name, java.util.List<Bitmap> shots) {
         java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
         String safe = name.replaceAll("[^A-Za-z0-9 _-]", "").trim();
         if (safe.isEmpty()) safe = "Kindesk guide";
@@ -2875,6 +3002,72 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     }
 
     // ------------------------------------------------------------------ Phone Doctor
+
+    // ------------------------------------------------------------------ drawing, files, quiz, teach (MeetingSession.Ui)
+
+    private PointerView pointerView;
+
+    @Override
+    public void marksChanged() {
+        runOnUiThread(() -> {
+            if (pointerView != null) pointerView.invalidate();
+        });
+    }
+
+    @Override
+    public void fileArrived(MeetingSession.Incoming f) {
+        runOnUiThread(() -> MeetingTools.fileArrived(this, f));
+    }
+
+    @Override
+    public void quizChanged() {
+        runOnUiThread(() -> {
+            MeetingSession s = MeetingSession.current;
+            if (s != null) MeetingTools.showQuiz(this, s);
+        });
+    }
+
+    @Override
+    public void teachReady(String helper) {
+        runOnUiThread(() -> {
+            MeetingSession s = MeetingSession.current;
+            if (s != null) MeetingTools.teachReady(this, s, helper);
+        });
+    }
+
+    /** Lays a drawing layer over a screen picture, with a small Draw button in the corner. */
+    private void addPointerLayer(FrameLayout stage, ImageView img, int owner, boolean phone) {
+        PointerView pv = new PointerView(this, img, owner, phone ? 1800 : 5000);
+        pointerView = pv;
+        stage.addView(pv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        if (!Tools.on(this, "pointer")) return;
+        TextView pen = Ui.text(this, "\u270F " + Lang.t("Draw"), 13, 0xFFFFFFFF, true);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xCC14112E);
+        g.setCornerRadius(Ui.dp(this, 99));
+        pen.setBackground(g);
+        pen.setPadding(Ui.dp(this, 12), Ui.dp(this, 7), Ui.dp(this, 12), Ui.dp(this, 7));
+        pen.setOnClickListener(v -> {
+            pv.drawing = !pv.drawing;
+            pen.setText(pv.drawing ? "\u2713 " + Lang.t("Drawing: tap to stop") : "\u270F " + Lang.t("Draw"));
+            g.setColor(pv.drawing ? 0xEEE5484D : 0xCC14112E);
+            if (pv.drawing) {
+                Toast.makeText(this, Lang.t("Draw a circle or tap once to show \"tap here\". Everyone sees it."),
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+        pen.setOnLongClickListener(v -> {
+            MeetingSession s = MeetingSession.current;
+            if (s != null) s.sendMark(owner, Room.PT_CLEAR, 0, null);
+            return true;
+        });
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+        lp.rightMargin = Ui.dp(this, 10);
+        lp.bottomMargin = Ui.dp(this, 10);
+        stage.addView(pen, lp);
+    }
 
     @Override
     public void doctorReady(int fromId) {
@@ -3174,6 +3367,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == MeetingTools.REQUEST_FILE) {
+            if (resultCode == RESULT_OK && data != null) MeetingTools.onFilePicked(this, data.getData());
+            return;
+        }
         if (requestCode == REQUEST_FLEET_TRUST) {
             MeetingSession s = MeetingSession.current;
             if (s != null && resultCode == RESULT_OK) {
@@ -3239,6 +3436,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         runOnUiThread(() -> {
             MeetingSession s = MeetingSession.current;
             if (s == null) return;
+            if (pipView != null) {
+                updatePip(s);
+                return;
+            }
             if (panel != null) {
                 if (MeetingExtras.PEOPLE.equals(panel)) {
                     String key = peopleKey(s);
@@ -3270,6 +3471,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         runOnUiThread(() -> {
             MeetingSession s = MeetingSession.current;
             if (s == null) return;
+            if (pipView != null) {
+                updatePip(s);
+                return;
+            }
             Bitmap screen = s.screens.get(personId);
             Bitmap cam = s.cameras.get(personId);
             Bitmap main = screen != null ? screen : cam;
