@@ -221,7 +221,11 @@ final class MeetingSession implements RoomClient.Listener {
         try {
             AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
             am.setMode(AudioManager.MODE_IN_COMMUNICATION);
-            am.setSpeakerphoneOn(true);
+            // Earbuds if connected, else the loudspeaker; follows earbuds connecting and disconnecting.
+            AudioRoute.start(app, () -> {
+                Ui u = ui;
+                if (u != null) u.refresh();
+            });
             int min = AudioTrack.getMinBufferSize(Room.SAMPLE_RATE,
                     AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
             AudioTrack t = new AudioTrack.Builder()
@@ -523,7 +527,7 @@ final class MeetingSession implements RoomClient.Listener {
         }
         try {
             AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
-            am.setSpeakerphoneOn(false);
+            AudioRoute.stop(app);
             am.setMode(AudioManager.MODE_NORMAL);
         } catch (Exception ignored) {
             // Ignore.

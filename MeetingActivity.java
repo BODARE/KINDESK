@@ -2286,17 +2286,45 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 Lang.t(s.cameraOn ? "Stop video" : "Start video"), 0, v -> toggleCamera()), ctlLp());
         barHolder.addView(control(Icon.SHARE, s.sharing ? Ui.VIOLET : dark,
                 Lang.t(s.sharing ? "Stop share" : "Share"), 0, v -> toggleShare()), ctlLp());
-        barHolder.addView(control(Icon.HAND, s.handUp ? 0xFFFFD166 : dark, Lang.t(s.handUp ? "Lower" : "Raise"), 0,
-                v -> {
-                    s.setHand(!s.handUp);
-                    fillBar(s);
-                }), ctlLp());
+        int route = AudioRoute.current();
+        barHolder.addView(control(AudioRoute.icon(route), route == AudioRoute.SPEAKER ? Ui.VIOLET : dark,
+                Lang.t(AudioRoute.name(route)), 0, v -> chooseAudio()), ctlLp());
         barHolder.addView(control(Icon.CHAT, dark, Lang.t("Chat"), s.unreadChat,
                 v -> openPanel(MeetingExtras.CHAT)), ctlLp());
         barHolder.addView(control(Icon.MORE, dark, Lang.t("More"), 0,
                 v -> MeetingExtras.showMore(this, s)), ctlLp());
         barHolder.addView(control(Icon.END_CALL, red, Lang.t(s.isHost ? "End" : "Leave"), 0, v -> confirmLeave()),
                 ctlLp());
+    }
+
+    /**
+     * Like a WhatsApp call: with no earbuds, one tap switches Speaker and Phone; with earbuds connected,
+     * a short list to pick Speaker, Phone, Bluetooth or Earphones.
+     */
+    void chooseAudio() {
+        java.util.List<Integer> av = AudioRoute.available(this);
+        int now = AudioRoute.current();
+        if (av.size() <= 2) {
+            int next = now == AudioRoute.SPEAKER ? AudioRoute.EARPIECE : AudioRoute.SPEAKER;
+            AudioRoute.set(this, next);
+            Toast.makeText(this, Lang.t(next == AudioRoute.SPEAKER ? "Sound on loudspeaker" : "Sound on phone earpiece"),
+                    Toast.LENGTH_SHORT).show();
+            refresh();
+            return;
+        }
+        String[] names = new String[av.size()];
+        for (int i = 0; i < av.size(); i++) {
+            int r = av.get(i);
+            String dev = r == AudioRoute.BLUETOOTH || r == AudioRoute.WIRED ? AudioRoute.deviceName(this, r) : null;
+            names[i] = (r == now ? "\u2713  " : "     ") + Lang.t(AudioRoute.name(r)) + (dev != null ? " · " + dev : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Play sound on"))
+                .setItems(names, (d, w) -> {
+                    AudioRoute.set(this, av.get(w));
+                    refresh();
+                })
+                .show();
     }
 
     private LinearLayout.LayoutParams ctlLp() {
@@ -2736,10 +2764,15 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 Lang.t("Chat") + (s.unreadChat > 0 ? " (" + s.unreadChat + ")" : ""),
                 Lang.t("All screens"),
                 Lang.t(s.isHost ? "End session" : "Leave"),
+                Lang.t("Sound") + ": " + Lang.t(AudioRoute.name(AudioRoute.current())),
                 doc ? Lang.t("Phone Doctor") : null};
-        if (!doc) items = java.util.Arrays.copyOf(items, 5);
+        if (!doc) items = java.util.Arrays.copyOf(items, 6);
         new AlertDialog.Builder(this).setItems(items, (d, w) -> {
             if (w == 5) {
+                chooseAudio();
+                return;
+            }
+            if (w == 6) {
                 s.askDoctor(focusId);
                 Toast.makeText(this, Lang.t("Checking the phone…"), Toast.LENGTH_SHORT).show();
                 return;

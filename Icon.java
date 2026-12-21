@@ -29,6 +29,10 @@ final class Icon extends View {
     static final int END_CALL = 17;
     static final int CHAT = 18;
     static final int LINK = 19;
+    static final int SPEAKER = 20;
+    static final int EARPIECE = 21;
+    static final int HEADPHONES = 22;
+    static final int BLUETOOTH = 23;
 
     private final int kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -244,6 +248,46 @@ final class Icon extends View {
                 path.lineTo(5, 16);
                 path.lineTo(4, 16);
                 path.close();
+                c.drawPath(path, paint);
+                break;
+            case SPEAKER: // loudspeaker with sound waves
+                path.moveTo(3, 9.5f);
+                path.lineTo(7, 9.5f);
+                path.lineTo(12, 5);
+                path.lineTo(12, 19);
+                path.lineTo(7, 14.5f);
+                path.lineTo(3, 14.5f);
+                path.close();
+                c.drawPath(path, paint);
+                r.set(10, 8.5f, 17, 15.5f);
+                c.drawArc(r, -55, 110, false, paint);
+                r.set(9, 5, 21, 19);
+                c.drawArc(r, -55, 110, false, paint);
+                break;
+            case EARPIECE: // the phone held to the ear
+                r.set(7, 2.5f, 17, 21.5f);
+                c.drawRoundRect(r, 2.5f, 2.5f, paint);
+                path.moveTo(10.5f, 5.5f);
+                path.lineTo(13.5f, 5.5f);
+                path.moveTo(11, 18.5f);
+                path.lineTo(13, 18.5f);
+                c.drawPath(path, paint);
+                break;
+            case HEADPHONES: // earbuds / headphones
+                r.set(4, 4, 20, 20);
+                c.drawArc(r, 180, 180, false, paint);
+                r.set(3, 12.5f, 7.5f, 20.5f);
+                c.drawRoundRect(r, 2, 2, paint);
+                r.set(16.5f, 12.5f, 21, 20.5f);
+                c.drawRoundRect(r, 2, 2, paint);
+                break;
+            case BLUETOOTH:
+                path.moveTo(7, 7.5f);
+                path.lineTo(16.5f, 16.5f);
+                path.lineTo(12, 21);
+                path.lineTo(12, 3);
+                path.lineTo(16.5f, 7.5f);
+                path.lineTo(7, 16.5f);
                 c.drawPath(path, paint);
                 break;
             case LINK:
