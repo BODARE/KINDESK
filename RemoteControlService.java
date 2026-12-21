@@ -137,6 +137,46 @@ public class RemoteControlService extends AccessibilityService {
 
     // ------------------------------------------------------------------ the red bar
 
+    private PointerView markView;
+
+    /** The helper's lines and "tap here" rings, on top of every app. Never touchable: taps go to the app below. */
+    void showMarks() {
+        main.post(() -> {
+            MeetingSession s = MeetingSession.current;
+            if (s == null) return;
+            if (markView == null) {
+                PointerView v = new PointerView(this, null, s.myId, 5000);
+                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        PixelFormat.TRANSLUCENT);
+                try {
+                    ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(v, lp);
+                    markView = v;
+                } catch (RuntimeException e) {
+                    return;
+                }
+            }
+            markView.invalidate();
+        });
+    }
+
+    void hideMarks() {
+        main.post(() -> {
+            if (markView != null) {
+                try {
+                    ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(markView);
+                } catch (RuntimeException ignored) {
+                    // Already gone.
+                }
+            }
+            markView = null;
+        });
+    }
+
     /** Shows "<name> is controlling your phone — Stop" on top of every app. */
     void showBar(String name) {
         main.post(() -> {

@@ -75,6 +75,10 @@ public class MainActivity extends Activity {
         super.onResume();
         RelayLink.warmUp(server());
         Plans.refresh(this, server(), null);
+        // Scam Radar: pick up any alerts from the family now, and keep checking every 15 minutes.
+        ScamRadar.schedule(this);
+        String srv = server();
+        new Thread(() -> ScamRadar.check(getApplicationContext(), srv), "kindesk-scam-check").start();
         if (!unlocked || busy || frame.getTag() == null) return;
         if (needsWelcome()) {
             if (!"auth".equals(frame.getTag())) showAuth();
@@ -1007,6 +1011,19 @@ public class MainActivity extends Activity {
         if (t.ready) {
             c.addView(Ui.text(this, Lang.t("Where") + ": " + Lang.t(whereIs(t.id)), 12, Ui.VIOLET, false), Ui.wide(this, 2));
         }
+        if ("docreader".equals(t.id) && Tools.usable(this, t.id)) {
+            Button read = Ui.button(this, "\uD83D\uDCC4 " + Lang.t("Read a paper now"), true);
+            read.setOnClickListener(v -> {
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                pick.setType("image/*");
+                try {
+                    startActivityForResult(Intent.createChooser(pick, Lang.t("Photo of the paper")), REQ_DOC);
+                } catch (RuntimeException e) {
+                    Toast.makeText(this, Lang.t("No photo picker on this phone."), Toast.LENGTH_SHORT).show();
+                }
+            });
+            c.addView(read, Ui.wide(this, 10));
+        }
         return c;
     }
 
@@ -1030,6 +1047,16 @@ public class MainActivity extends Activity {
                 return "In a meeting: More → Translate captions";
             case Tools.ASK:
                 return "In a meeting: More → Ask about this meeting";
+            case "pointer":
+                return "Watching a shared screen: the Draw button in the corner";
+            case "guides":
+                return "Helping someone (in control): More → Teach mode";
+            case "scamradar":
+                return "Works by itself for everyone in your family circle";
+            case "docreader":
+                return "Here: Read a paper now · Helping someone: More → Read & explain this screen";
+            case "classquiz":
+                return "In a meeting or Fleet room (host): More → Class quiz";
             default:
                 return "Kindesk Fleet room → Setup recipes";
         }
@@ -1494,9 +1521,17 @@ public class MainActivity extends Activity {
         startActivityForResult(i, request);
     }
 
+    private static final int REQ_DOC = 47;
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_DOC) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                DocReader.explainUri(this, server(), data.getData());
+            }
+            return;
+        }
         if (requestCode == REQ_PHOTO) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 if (!Profile.savePhoto(this, data.getData())) {

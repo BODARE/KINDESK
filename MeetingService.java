@@ -40,6 +40,11 @@ public class MeetingService extends Service {
     static final String ACTION_STOP_ALL = "app.kindesk.MEETING_STOP_ALL";
     static final String ACTION_CAMERA_ON = "app.kindesk.MEETING_CAMERA_ON";
     static final String ACTION_CAMERA_OFF = "app.kindesk.MEETING_CAMERA_OFF";
+    static final String ACTION_CAMERA_FLIP = "app.kindesk.MEETING_CAMERA_FLIP";
+    static final String ACTION_TOGGLE_MIC = "app.kindesk.MEETING_TOGGLE_MIC";
+    static final String ACTION_LEAVE = "app.kindesk.MEETING_LEAVE";
+    /** The microphone was on once in this meeting: keep the notification (with Unmute) after muting. */
+    private boolean micTypeGiven;
     static final String EXTRA_RESULT_CODE = "result_code";
     static final String EXTRA_PERMISSION = "permission";
 
@@ -76,6 +81,7 @@ public class MeetingService extends Service {
         MeetingSession s = MeetingSession.current;
         String action = intent != null ? intent.getAction() : null;
         if (s == null || action == null || ACTION_STOP_ALL.equals(action)) {
+            micTypeGiven = false;
             stopCamera();
             stopCapture();
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -83,6 +89,29 @@ public class MeetingService extends Service {
             return START_NOT_STICKY;
         }
         switch (action) {
+            case ACTION_TOGGLE_MIC: {
+                if (!s.micOn && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) break;
+                s.setMic(!s.micOn);
+                refresh(s);
+                if (s.ui != null) s.ui.refresh();
+                return START_NOT_STICKY;
+            }
+            case ACTION_LEAVE: {
+                MeetingSession.Ui u = s.ui;
+                s.ui = null;
+                s.leave();
+                micTypeGiven = false;
+                if (u != null) u.refresh();
+                stopCamera();
+                stopCapture();
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            case ACTION_CAMERA_FLIP:
+                if (camera != null) camera.flip(this);
+                return START_NOT_STICKY;
             case ACTION_START_SHARE: {
                 int rc = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
                 Intent permission = intent.getParcelableExtra(EXTRA_PERMISSION);
@@ -166,7 +195,7 @@ public class MeetingService extends Service {
     private void refresh(MeetingSession s) {
         boolean sharing = projection != null;
         boolean cam = camera != null;
-        if (!sharing && !s.micOn && !cam) {
+        if (!sharing && !s.micOn && !cam && !micTypeGiven) {
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return;
@@ -189,18 +218,35 @@ public class MeetingService extends Service {
         if (cam) sb.append(sb.length() > 0 ? " · " : "").append("Camera on");
         if (mic) sb.append(sb.length() > 0 ? " · " : "").append("Microphone on");
         String text = sb.toString();
-        Notification n = new Notification.Builder(this, CHANNEL_ID)
+        if (mic) micTypeGiven = true;
+        if (text.isEmpty()) text = Lang.t("Microphone off");
+        Notification.Builder nb = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_kindesk_small)
-                .setContentTitle("Kindesk meeting")
+                .setContentTitle(Lang.t("Kindesk meeting"))
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setContentIntent(open)
-                .build();
+                .setContentIntent(open);
+        // Mute and Leave right from the notification, like WhatsApp and Meet
+        MeetingSession cur = MeetingSession.current;
+        android.graphics.drawable.Icon small = android.graphics.drawable.Icon.createWithResource(this,
+                R.drawable.ic_kindesk_small);
+        if (micTypeGiven) {
+            PendingIntent micPi = PendingIntent.getService(this, 3,
+                    new Intent(this, MeetingService.class).setAction(ACTION_TOGGLE_MIC),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            nb.addAction(new Notification.Action.Builder(small, Lang.t(mic ? "Mute" : "Unmute"), micPi).build());
+        }
+        PendingIntent leavePi = PendingIntent.getService(this, 4,
+                new Intent(this, MeetingService.class).setAction(ACTION_LEAVE),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        nb.addAction(new Notification.Action.Builder(small,
+                Lang.t(cur != null && cur.isHost ? "End" : "Leave"), leavePi).build());
+        Notification n = nb.build();
         if (Build.VERSION.SDK_INT >= 30) {
             int types = 0;
             if (sharing) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
-            if (mic) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+            if (mic || micTypeGiven) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
             if (cam) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
             startForeground(NOTIFICATION_ID, n, types);
         } else if (Build.VERSION.SDK_INT >= 29 && sharing) {
@@ -240,6 +286,8 @@ public class MeetingService extends Service {
             long gap = people <= 3 ? 150 : people <= 10 ? 250 : people <= 25 ? 400 : 600;
             boolean fleetIdle = s.fleetGap > 0 && System.currentTimeMillis() > s.fleetBoostUntil;
             if (s.fleetGap > 0) gap = fleetIdle ? s.fleetGap : 200; // a fleet phone: fast only while being tapped
+            int level = s.fleetGap > 0 ? 0 : s.netLevel();
+            if (level == 2) gap = Math.max(gap * 2, 500); // weak network: fewer pictures
             long now = SystemClock.uptimeMillis();
             if (now - lastFrameAt < gap) return;
             lastFrameAt = now;
@@ -271,6 +319,14 @@ public class MeetingService extends Service {
                 // A small, rough picture is enough for the controller's grid of fleet phones.
                 Bitmap small = Bitmap.createScaledBitmap(exact, Math.max(1, width / 2), Math.max(1, height / 2), true);
                 small.compress(Bitmap.CompressFormat.JPEG, 35, jpeg);
+                if (small != exact) small.recycle();
+            } else if (level > 0) {
+                // Slow or weak network: a smaller, lighter picture so it still moves smoothly.
+                int div = level == 2 ? 2 : 1;
+                int w2 = level == 2 ? width / 2 : width * 3 / 4;
+                int h2 = level == 2 ? height / 2 : height * 3 / 4;
+                Bitmap small = Bitmap.createScaledBitmap(exact, Math.max(1, w2), Math.max(1, h2), true);
+                small.compress(Bitmap.CompressFormat.JPEG, div == 2 ? 35 : 45, jpeg);
                 if (small != exact) small.recycle();
             } else {
                 exact.compress(Bitmap.CompressFormat.JPEG, people <= 10 ? 55 : 42, jpeg);

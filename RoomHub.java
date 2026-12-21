@@ -701,6 +701,34 @@ final class RoomHub implements RelayLink.HostListener {
                 }
                 break;
             }
+            case Room.POINTER: {
+                // Drawing on a shared screen ("tap here"): seen by everyone in the room, never stored.
+                if (body.length < 6 || body.length > 6 + 4 * Room.MAX_POINTER_POINTS) break;
+                int owner = Room.readInt(body);
+                Integer ctl = controlGrants.get(owner);
+                if ((roomFlags & Room.F_SHARE_LOCKED) != 0 && !isMod(from) && (ctl == null || ctl != from.id)
+                        && owner != from.id) break;
+                toRoom(from, sealer.seal(Room.POINTER, Room.withId(from.id, body)), true);
+                break;
+            }
+            case Room.FILE: {
+                // Files pass straight through, locked like everything else; the hub keeps nothing.
+                if (body.length < 9 || body.length > 16 + Room.FILE_CHUNK + 600) break;
+                if (attendee(from)) break;
+                int target = Room.readInt(body);
+                if (target < 0 && (roomFlags & Room.F_CHAT_LOCKED) != 0 && !isMod(from)) break;
+                byte[] wire = sealer.seal(Room.FILE, Room.withId(from.id, body));
+                if (target < 0) {
+                    toRoom(from, wire, true);
+                } else {
+                    Member to = members.get(target);
+                    if (to != null && to != from) to.send(wire);
+                }
+                break;
+            }
+            case Room.QUIZ:
+                quiz(from, body);
+                break;
             case Room.WHITEBOARD: {
                 if (body.length < 1) break;
                 if (body[0] == Room.WB_SYNC) {
@@ -1058,6 +1086,69 @@ final class RoomHub implements RelayLink.HostListener {
     }
 
     /** One locked message to everyone in from's room (skip from if asked). */
+    // ------------------------------------------------------------------ class quiz (scores kept only in this meeting)
+
+    private int quizId = -1;
+    private int quizOptions;
+    private int quizSeconds;
+    private long quizStart;
+    private boolean quizOpen;
+    private final Map<Integer, int[]> quizAnswers = new java.util.HashMap<>(); // member -> {option, ms}
+    private final Map<String, Integer> quizScores = new java.util.HashMap<>(); // name -> points
+
+    private synchronized void quiz(Member from, byte[] body) throws IOException {
+        if (body.length < 6) return;
+        byte kind = body[0];
+        int id = ByteBuffer.wrap(body, 1, 4).getInt();
+        if (kind == Room.QZ_START && isMod(from)) {
+            if (body.length > 6 + 2000) return;
+            String text = new String(body, 6, body.length - 6, StandardCharsets.UTF_8);
+            int n = text.split("\t", -1).length - 1;
+            if (n < 2 || n > 4) return;
+            quizId = id;
+            quizOptions = n;
+            quizSeconds = Math.max(5, Math.min(120, body[5] & 0xFF));
+            quizStart = System.currentTimeMillis();
+            quizOpen = true;
+            quizAnswers.clear();
+            broadcastWire(null, sealer.seal(Room.QUIZ, body));
+        } else if (kind == Room.QZ_ANSWER && quizOpen && id == quizId && body.length >= 6) {
+            int opt = body[5] & 0xFF;
+            long ms = System.currentTimeMillis() - quizStart;
+            if (opt >= quizOptions || ms > quizSeconds * 1000L + 3000 || quizAnswers.containsKey(from.id)) return;
+            quizAnswers.put(from.id, new int[] {opt, (int) ms});
+            byte[] count = sealer.seal(Room.QUIZ, ByteBuffer.allocate(9).put(Room.QZ_ANSWER).putInt(id)
+                    .putInt(quizAnswers.size()).array());
+            for (Member m : members.values()) if (isMod(m)) m.send(count);
+        } else if (kind == Room.QZ_END && isMod(from) && id == quizId && body.length >= 6) {
+            quizOpen = false;
+            int correct = body[5] & 0xFF;
+            int[] counts = new int[quizOptions];
+            for (Map.Entry<Integer, int[]> e : quizAnswers.entrySet()) {
+                int[] a = e.getValue();
+                counts[a[0]]++;
+                Member m = members.get(e.getKey());
+                if (m == null || a[0] != correct) continue;
+                // Right answer: 500 points, plus up to 500 more for answering fast.
+                double left = Math.max(0, 1 - a[1] / (quizSeconds * 1000.0));
+                quizScores.merge(m.name, 500 + (int) Math.round(500 * left), Integer::sum);
+            }
+            List<Map.Entry<String, Integer>> top = new java.util.ArrayList<>(quizScores.entrySet());
+            top.sort((x, y) -> y.getValue() - x.getValue());
+            StringBuilder lb = new StringBuilder();
+            for (int i = 0; i < Math.min(10, top.size()); i++) {
+                lb.append(top.get(i).getKey().replace('\t', ' ').replace('\n', ' ')).append('\t')
+                        .append(top.get(i).getValue()).append('\n');
+            }
+            byte[] names = lb.toString().getBytes(StandardCharsets.UTF_8);
+            ByteBuffer b = ByteBuffer.allocate(7 + 4 * counts.length + names.length);
+            b.put(Room.QZ_RESULT).putInt(id).put((byte) correct).put((byte) counts.length);
+            for (int c : counts) b.putInt(c);
+            b.put(names);
+            broadcastWire(null, sealer.seal(Room.QUIZ, b.array()));
+        }
+    }
+
     private void toRoom(Member from, byte[] wire, boolean skipFrom) {
         if (wire == null) return;
         if (breakoutCount == 0) {

@@ -37,6 +37,7 @@ final class KindeskPro {
     static final int COST_MINUTES = 10;
     static final int COST_ASK = 3;
     static final int COST_TRANSLATE = 1;
+    static final int COST_DOC = 8;
 
     static int allowance(String plan, boolean launch) {
         switch (plan) {
@@ -153,7 +154,7 @@ final class KindeskPro {
             return error("This is a Premium tool. See Kindesk Plans.");
         }
         int cost = "minutes".equals(op) ? COST_MINUTES : "ask".equals(op) ? COST_ASK : "translate".equals(op)
-                ? COST_TRANSLATE : -1;
+                ? COST_TRANSLATE : "doc".equals(op) ? COST_DOC : -1;
         if (cost < 0) return error("Unknown AI action.");
         int limit = allowance(plan, launch);
         int used = used(userId, device);
@@ -180,6 +181,29 @@ final class KindeskPro {
                     out = chat("You answer questions about meetings using only the notes given. Answer in " + lang
                             + ", in 1 to 4 short sentences. If the notes do not contain the answer, say you could not "
                             + "find it in these meetings.", "Meeting notes:\n" + text + "\n\nQuestion: " + q, 400);
+                    break;
+                }
+                case "doc": {
+                    // Read a paper or a phone screen (Sarvam Vision), then explain it simply and warn about scams.
+                    byte[] img;
+                    try {
+                        img = java.util.Base64.getDecoder().decode(f.getOrDefault("img", "").trim());
+                    } catch (IllegalArgumentException e) {
+                        return error("Bad picture. Try again.");
+                    }
+                    if (img.length < 1500 || img.length > 1_500_000) return error("Send a clear photo (under 1.5 MB).");
+                    String read = readDocument(img, langCode(f.getOrDefault("lang", "en")));
+                    if (read == null || read.trim().length() < 4) {
+                        return error("No writing found. Hold the paper flat, in good light, and try again.");
+                    }
+                    out = chat("You help Indian families understand papers, bills, letters, messages and phone screens. "
+                            + "Write in " + lang + ", in short plain lines anyone can follow:\n1) What this is.\n"
+                            + "2) Important details: amounts, dates, due dates, names of companies or offices. Show "
+                            + "only the last 4 digits of any account, card or Aadhaar number.\n3) What to do next.\n"
+                            + "If it asks for an OTP, PIN, password, card details, a KYC update through a link, money "
+                            + "to an unknown person, or threatens arrest, blocking or a fine, START with a clear warning "
+                            + "that it looks like a scam and that no bank or police asks for an OTP. Use only what is "
+                            + "written; never invent.", "Text read from the picture:\n" + clip(read, 6000), 700);
                     break;
                 }
                 default:
@@ -221,6 +245,135 @@ final class KindeskPro {
         String body = "{\"input\":" + quote(text) + ",\"source_language_code\":\"auto\",\"target_language_code\":\""
                 + target + "\",\"model\":\"mayura:v1\",\"mode\":\"formal\"}";
         return stringField(post("/translate", body), "translated_text", 0);
+    }
+
+    /** Sarvam Document AI: send the picture, wait for the job, return all the text it read. */
+    private String readDocument(byte[] jpeg, String langCode) throws IOException {
+        String boundary = "----kindesk" + Long.toHexString(System.nanoTime());
+        ByteArrayOutputStream b = new ByteArrayOutputStream(jpeg.length + 1024);
+        String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n" + langCode
+                + "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"output_format\"\r\n\r\nmd\r\n"
+                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"content_type\"\r\n\r\nmixed\r\n"
+                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"page.jpg\"\r\n"
+                + "Content-Type: image/jpeg\r\n\r\n";
+        b.write(head.getBytes(StandardCharsets.UTF_8));
+        b.write(jpeg);
+        b.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        String created = send("POST", "/doc-ai/v1/job/parse", "multipart/form-data; boundary=" + boundary,
+                b.toByteArray());
+        String job = stringField(created, "job_id", 0);
+        if (job == null || !job.matches("[A-Za-z0-9_.:-]{1,128}")) throw new IOException("no job");
+        long until = System.currentTimeMillis() + 80_000;
+        boolean done = false;
+        while (System.currentTimeMillis() < until) {
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("stopped");
+            }
+            String st = send("GET", "/doc-ai/v1/job/" + job + "/status", null, null);
+            String state = stringField(st, "status", 0);
+            if (state == null) state = stringField(st, "job_state", 0);
+            state = state == null ? "" : state.toLowerCase(java.util.Locale.ROOT);
+            if (state.equals("completed") || state.equals("partially_completed")) {
+                done = true;
+                break;
+            }
+            if (state.equals("failed") || state.equals("rejected")) throw new IOException("read failed");
+        }
+        if (!done) throw new IOException("too slow");
+        return allText(send("GET", "/doc-ai/v1/job/" + job + "/results", null, null));
+    }
+
+    /** Every "text" (or "content" / "markdown") string in a JSON answer, one per line. */
+    static String allText(String json) {
+        StringBuilder out = new StringBuilder();
+        for (String key : new String[] {"text", "content", "markdown"}) {
+            int at = 0;
+            while (true) {
+                int k = json.indexOf("\"" + key + "\"", at);
+                if (k < 0) break;
+                String v = stringField(json, key, k);
+                if (v != null && !v.trim().isEmpty()) out.append(v.trim()).append('\n');
+                at = k + key.length() + 2;
+                if (out.length() > 12_000) break;
+            }
+            if (out.length() > 0) break;
+        }
+        return out.toString();
+    }
+
+    private String send(String method, String path, String type, byte[] body) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(AI_BASE + path).openConnection();
+        try {
+            c.setConnectTimeout(15_000);
+            c.setReadTimeout(60_000);
+            c.setRequestMethod(method);
+            c.setRequestProperty("api-subscription-key", aiKey);
+            if (body != null) {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", type);
+                try (OutputStream o = c.getOutputStream()) {
+                    o.write(body);
+                }
+            }
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            String resp = in == null ? "" : read(in);
+            if (code >= 400) throw new IOException("AI service " + code);
+            return resp;
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    // ------------------------------------------------------------------ Scam Radar family alerts
+
+    /**
+     * A tiny mailbox: a phone leaves a locked note for its circle, the family's phones pick it up and it is
+     * deleted. The key and the note are made from the circle's private code on the phones, so the server can
+     * neither read the note nor tell who it is for. Kept in memory for 24 hours at most.
+     */
+    private final Map<String, java.util.ArrayDeque<String[]>> mail = new HashMap<>();
+
+    synchronized String alert(Map<String, String> f, String who) {
+        if (!allowRate("alert:" + who)) return error("Too many requests.");
+        long now = System.currentTimeMillis();
+        mail.values().removeIf(q -> {
+            q.removeIf(m -> now - Long.parseLong(m[0]) > 24 * 3600_000L);
+            return q.isEmpty();
+        });
+        String op = f.getOrDefault("op", "");
+        if ("put".equals(op)) {
+            String k = f.getOrDefault("k", "");
+            String note = f.getOrDefault("note", "");
+            if (!k.matches("[0-9a-f]{64}") || note.isEmpty() || note.length() > 4000
+                    || !note.matches("[A-Za-z0-9+/=]+")) return error("Bad request.");
+            if (mail.size() > 50_000) return error("Busy. Try later.");
+            java.util.ArrayDeque<String[]> q = mail.computeIfAbsent(k, x -> new java.util.ArrayDeque<>());
+            if (q.size() >= 20) q.removeFirst();
+            q.addLast(new String[] {Long.toString(now), note});
+            return "{\"ok\":true}";
+        }
+        if ("get".equals(op)) {
+            StringBuilder b = new StringBuilder("{\"ok\":true,\"notes\":[");
+            boolean first = true;
+            String[] keys = f.getOrDefault("ks", "").split(",");
+            if (keys.length > 30) return error("Bad request.");
+            for (String k : keys) {
+                if (!k.matches("[0-9a-f]{64}")) continue;
+                java.util.ArrayDeque<String[]> q = mail.remove(k);
+                if (q == null) continue;
+                for (String[] m : q) {
+                    b.append(first ? "" : ",").append("{\"k\":\"").append(k).append("\",\"at\":").append(m[0])
+                            .append(",\"note\":\"").append(m[1]).append("\"}");
+                    first = false;
+                }
+            }
+            return b.append("]}").toString();
+        }
+        return error("Unknown request.");
     }
 
     private String post(String path, String json) throws IOException {

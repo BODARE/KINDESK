@@ -105,6 +105,24 @@ final class Plans {
      * One AI action (blocking: call away from the screen thread). Returns {ok, text-or-error}.
      * op: minutes (text, lang), ask (text, q, lang), translate (text, to).
      */
+    /** Document reader: a photo of a paper or a screen, read and explained in the person's language. */
+    static String[] doc(Context c, String server, String lang, String jpegBase64) {
+        try {
+            String body = "op=doc&device=" + enc(device(c)) + "&lang=" + enc(lang == null ? "en" : lang)
+                    + "&img=" + enc(jpegBase64);
+            String json = call(c, server, "POST", "/api/ai", body);
+            if ("true".equals(raw(json, "ok"))) {
+                int used = num(raw(json, "used"), -1);
+                if (used >= 0) prefs(c).edit().putInt("ai_used", used).putInt("ai_limit", num(raw(json, "limit"), 100)).apply();
+                return new String[] {"ok", KindeskJson.str(json, "text")};
+            }
+            String err = KindeskJson.str(json, "error");
+            return new String[] {"error", err == null ? "The AI did not answer." : err};
+        } catch (Exception e) {
+            return new String[] {"error", "Could not reach the Kindesk server. Check the internet."};
+        }
+    }
+
     static String[] ai(Context c, String server, String op, String text, String q, String lang, String to) {
         try {
             String body = "op=" + enc(op) + "&device=" + enc(device(c)) + "&text=" + enc(text == null ? "" : text)
@@ -123,7 +141,7 @@ final class Plans {
         }
     }
 
-    private static String call(Context c, String server, String method, String path, String form) throws Exception {
+    static String call(Context c, String server, String method, String path, String form) throws Exception {
         URI u = URI.create(WebSocket.normalizeUrl(server.trim()));
         String scheme = "wss".equalsIgnoreCase(u.getScheme()) ? "https" : "http";
         String port = u.getPort() > 0 ? ":" + u.getPort() : "";

@@ -117,8 +117,34 @@ final class AudioRoute {
         return chosen;
     }
 
+    private static android.os.PowerManager.WakeLock ear;
+
+    /** Phone held to the ear: screen goes dark so the cheek doesn't tap buttons, like a normal call. */
+    private static synchronized void earScreen(Context c, boolean on) {
+        try {
+            if (on) {
+                if (ear == null) {
+                    android.os.PowerManager pm = (android.os.PowerManager) c.getApplicationContext()
+                            .getSystemService(Context.POWER_SERVICE);
+                    if (!pm.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return;
+                    ear = pm.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "kindesk:ear");
+                }
+                if (!ear.isHeld()) ear.acquire(4 * 60 * 60 * 1000L);
+            } else if (ear != null && ear.isHeld()) {
+                ear.release();
+            }
+        } catch (RuntimeException ignored) {
+            // No proximity sensor.
+        }
+    }
+
     /** Sends meeting sound to one place. */
     static void set(Context c, int route) {
+        setRoute(c, route);
+        earScreen(c, chosen == EARPIECE);
+    }
+
+    private static void setRoute(Context c, int route) {
         AudioManager am = am(c);
         try {
             if (Build.VERSION.SDK_INT >= 31) {
@@ -197,6 +223,7 @@ final class AudioRoute {
     /** Meeting over: give the phone's sound back to normal. */
     static void stop(Context c) {
         changed = null;
+        earScreen(c, false);
         try {
             AudioManager am = am(c);
             if (watcher != null) am.unregisterAudioDeviceCallback(watcher);

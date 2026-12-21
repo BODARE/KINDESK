@@ -57,6 +57,351 @@ final class MeetingSession implements RoomClient.Listener {
         /** Someone asks to control this phone but it is not sharing yet: offer "Share and allow". */
         default void askShareAndAllow(int fromId, String name) {
         }
+
+        /** A drawing or "tap here" arrived (redraw the pointer layer). */
+        default void marksChanged() {
+        }
+
+        /** A whole file arrived and is ready to open or save. */
+        default void fileArrived(Incoming f) {
+        }
+
+        /** The class quiz changed (started, answers counted, results). */
+        default void quizChanged() {
+        }
+
+        /** Teach mode finished on this phone: offer to save the steps as a guide. */
+        default void teachReady(String helper) {
+        }
+    }
+
+    // ------------------------------------------------------------------ pointer: draw and "tap here" on a shared screen
+
+    static final class Mark {
+        final int from;
+        final int owner;
+        final byte kind;
+        final int color;
+        final float[] pts; // 0..1 across, 0..1 down
+        final long at = System.currentTimeMillis();
+
+        Mark(int from, int owner, byte kind, int color, float[] pts) {
+            this.from = from;
+            this.owner = owner;
+            this.kind = kind;
+            this.color = color;
+            this.pts = pts;
+        }
+    }
+
+    final List<Mark> marks = java.util.Collections.synchronizedList(new ArrayList<>());
+
+    /** The marks on one person's screen, newest last; old ones are dropped. */
+    List<Mark> marksFor(int owner) {
+        long now = System.currentTimeMillis();
+        List<Mark> out = new ArrayList<>();
+        synchronized (marks) {
+            marks.removeIf(m -> now - m.at > 6000);
+            for (Mark m : marks) if (m.owner == owner) out.add(m);
+        }
+        return out;
+    }
+
+    void sendMark(int owner, byte kind, int color, float[] pts) {
+        int n = pts == null ? 0 : pts.length / 2;
+        short[] s = new short[n * 2];
+        for (int i = 0; i < n * 2; i++) s[i] = (short) Math.max(0, Math.min(10000, Math.round(pts[i] * 10000)));
+        client.sendPointer(owner, kind, color, s);
+        if (kind == Room.PT_CLEAR) {
+            synchronized (marks) {
+                marks.removeIf(m -> m.owner == owner);
+            }
+        } else {
+            marks.add(new Mark(myId, owner, kind, color, pts));
+        }
+        Ui u = ui;
+        if (u != null) u.marksChanged();
+    }
+
+    private boolean toldAboutMarks;
+
+    @Override
+    public void onPointer(int fromId, int owner, byte kind, int color, short[] points) {
+        if (kind == Room.PT_CLEAR) {
+            synchronized (marks) {
+                marks.removeIf(m -> m.owner == owner);
+            }
+        } else {
+            float[] f = new float[points.length];
+            for (int i = 0; i < f.length; i++) f[i] = points[i] / 10000f;
+            marks.add(new Mark(fromId, owner, kind, color, f));
+        }
+        if (owner == myId && sharing) {
+            // On my own phone: show it on top of whatever app is open (needs the Kindesk helper switch).
+            RemoteControlService svc = RemoteControlService.instance;
+            if (svc != null) {
+                svc.showMarks();
+            } else if (!toldAboutMarks) {
+                toldAboutMarks = true;
+                Ui u = ui;
+                if (u != null) u.toast(Lang.t("{name} is pointing on your screen. Turn on the Kindesk helper switch "
+                        + "to see it on top of your apps.", nameOf(fromId)));
+            }
+        }
+        Ui u = ui;
+        if (u != null) u.marksChanged();
+    }
+
+    // ------------------------------------------------------------------ file transfer (photos, PDFs)
+
+    static final class Incoming {
+        final int from;
+        final int id;
+        final String name;
+        final String mime;
+        final long size;
+        final java.io.File file;
+        long received;
+        boolean broken;
+        java.io.OutputStream out;
+
+        Incoming(int from, int id, String name, String mime, long size, java.io.File file) {
+            this.from = from;
+            this.id = id;
+            this.name = name;
+            this.mime = mime;
+            this.size = size;
+            this.file = file;
+        }
+    }
+
+    private final Map<String, Incoming> incoming = new ConcurrentHashMap<>();
+    volatile String sendingFile;   // name of the file going out now (null when none)
+    volatile int sendingPercent;
+
+    /** Sends a file (up to 25 MB) to one person or everyone (-1). Runs on its own thread. */
+    void sendFile(android.net.Uri uri, String name, String mime, long size, int target) {
+        if (size <= 0 || size > Room.MAX_FILE || sendingFile != null) return;
+        String clean = name == null ? "file" : name.replaceAll("[\\/:*?\"<>|\t\n]", "_");
+        if (clean.length() > 120) clean = clean.substring(clean.length() - 120);
+        final String fileName = clean;
+        sendingFile = fileName;
+        sendingPercent = 0;
+        Thread t = new Thread(() -> {
+            int id = new java.util.Random().nextInt(Integer.MAX_VALUE);
+            boolean ok = false;
+            try (java.io.InputStream in = app.getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new IOException("no file");
+                byte[] meta = (fileName + "\t" + (mime == null ? "application/octet-stream" : mime))
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                client.sendFilePart(target, Room.FL_OFFER,
+                        java.nio.ByteBuffer.allocate(12 + meta.length).putInt(id).putLong(size).put(meta).array());
+                byte[] buf = new byte[Room.FILE_CHUNK];
+                long sent = 0;
+                while (sent < size) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, size - sent));
+                    if (n <= 0) break;
+                    while (!client.roomForFile()) Thread.sleep(40); // voice and controls go first
+                    client.sendFilePart(target, Room.FL_CHUNK, java.nio.ByteBuffer.allocate(8 + n).putInt(id)
+                            .putInt((int) sent).put(buf, 0, n).array());
+                    sent += n;
+                    sendingPercent = (int) (sent * 100 / size);
+                    Thread.sleep(25);
+                }
+                if (sent == size) {
+                    client.sendFilePart(target, Room.FL_DONE, java.nio.ByteBuffer.allocate(4).putInt(id).array());
+                    ok = true;
+                } else {
+                    client.sendFilePart(target, Room.FL_CANCEL, java.nio.ByteBuffer.allocate(4).putInt(id).array());
+                }
+            } catch (Exception e) {
+                client.sendFilePart(target, Room.FL_CANCEL, java.nio.ByteBuffer.allocate(4).putInt(id).array());
+            } finally {
+                sendingFile = null;
+            }
+            Ui u = ui;
+            if (u != null) u.toast(ok ? Lang.t("Sent: {name}", fileName) : Lang.t("Could not send {name}.", fileName));
+        }, "kindesk-file-send");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    @Override
+    public void onFile(int fromId, int target, byte kind, byte[] body, int off) {
+        if (fromId == myId || body.length < off + 4) return;
+        int id = java.nio.ByteBuffer.wrap(body, off, 4).getInt();
+        String key = fromId + ":" + id;
+        try {
+            if (kind == Room.FL_OFFER) {
+                if (body.length < off + 12 || incoming.size() > 8) return;
+                long size = java.nio.ByteBuffer.wrap(body, off + 4, 8).getLong();
+                String[] meta = new String(body, off + 12, body.length - off - 12,
+                        java.nio.charset.StandardCharsets.UTF_8).split("\t", 2);
+                if (size <= 0 || size > Room.MAX_FILE) return;
+                String name = meta[0].replaceAll("[\\/:*?\"<>|]", "_");
+                if (name.isEmpty() || name.startsWith(".")) name = "file" + name;
+                java.io.File dir = new java.io.File(app.getCacheDir(), "kindesk-in");
+                dir.mkdirs();
+                java.io.File f = new java.io.File(dir, id + "-" + name);
+                Incoming in = new Incoming(fromId, id, name, meta.length > 1 ? meta[1] : "", size, f);
+                in.out = new java.io.BufferedOutputStream(new java.io.FileOutputStream(f));
+                incoming.put(key, in);
+                Ui u = ui;
+                if (u != null) u.toast(Lang.t("{name} is sending you a file…", nameOf(fromId)));
+            } else if (kind == Room.FL_CHUNK) {
+                Incoming in = incoming.get(key);
+                if (in == null || in.broken || body.length < off + 8) return;
+                int at = java.nio.ByteBuffer.wrap(body, off + 4, 4).getInt();
+                int n = body.length - off - 8;
+                if (at != in.received || in.received + n > in.size) {
+                    in.broken = true; // a piece went missing on a weak network
+                    return;
+                }
+                in.out.write(body, off + 8, n);
+                in.received += n;
+            } else if (kind == Room.FL_DONE || kind == Room.FL_CANCEL) {
+                Incoming in = incoming.remove(key);
+                if (in == null) return;
+                try {
+                    in.out.close();
+                } catch (IOException ignored) {
+                    // Closed.
+                }
+                Ui u = ui;
+                if (kind == Room.FL_DONE && !in.broken && in.received == in.size) {
+                    if (u != null) u.fileArrived(in);
+                } else {
+                    in.file.delete();
+                    if (u != null) u.toast(Lang.t("{name}'s file did not arrive fully. Ask them to send it again.",
+                            nameOf(fromId)));
+                }
+            }
+        } catch (IOException e) {
+            Incoming in = incoming.remove(key);
+            if (in != null) in.file.delete();
+        }
+    }
+
+    // ------------------------------------------------------------------ class quiz
+
+    static final class Quiz {
+        int id;
+        String question;
+        String[] options;
+        int seconds;
+        long startedAt;
+        int myAnswer = -1;
+        int answered;           // host and co-hosts: how many answered so far
+        int correct = -1;       // after the results
+        int[] counts;
+        String board = "";      // "name\tpoints\n" top 10
+        int myCorrectOption = -1; // host: the right option they chose
+    }
+
+    volatile Quiz quiz;
+
+    void startQuiz(String question, List<String> options, int correct, int seconds) {
+        StringBuilder t = new StringBuilder(question.replace('\t', ' '));
+        for (String o : options) t.append('\t').append(o.replace('\t', ' '));
+        byte[] text = t.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int id = new java.util.Random().nextInt(Integer.MAX_VALUE);
+        Quiz q = new Quiz();
+        q.id = id;
+        q.question = question;
+        q.options = options.toArray(new String[0]);
+        q.seconds = seconds;
+        q.startedAt = System.currentTimeMillis();
+        q.myCorrectOption = correct;
+        quiz = q;
+        client.sendQuiz(java.nio.ByteBuffer.allocate(6 + text.length).put(Room.QZ_START).putInt(id)
+                .put((byte) seconds).put(text).array());
+    }
+
+    void answerQuiz(int option) {
+        Quiz q = quiz;
+        if (q == null || q.myAnswer >= 0 || q.correct >= 0) return;
+        q.myAnswer = option;
+        client.sendQuiz(java.nio.ByteBuffer.allocate(6).put(Room.QZ_ANSWER).putInt(q.id).put((byte) option).array());
+    }
+
+    void endQuiz() {
+        Quiz q = quiz;
+        if (q == null || q.myCorrectOption < 0) return;
+        client.sendQuiz(java.nio.ByteBuffer.allocate(6).put(Room.QZ_END).putInt(q.id).put((byte) q.myCorrectOption)
+                .array());
+    }
+
+    @Override
+    public void onQuiz(byte[] b) {
+        java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(b);
+        byte kind = bb.get();
+        int id = bb.getInt();
+        Quiz q = quiz;
+        if (kind == Room.QZ_START && b.length > 6) {
+            int seconds = bb.get() & 0xFF;
+            String[] parts = new String(b, 6, b.length - 6, java.nio.charset.StandardCharsets.UTF_8).split("\t", -1);
+            if (parts.length < 3) return;
+            if (q == null || q.id != id) {
+                q = new Quiz();
+                q.id = id;
+                q.startedAt = System.currentTimeMillis();
+            }
+            q.question = parts[0];
+            q.options = java.util.Arrays.copyOfRange(parts, 1, parts.length);
+            q.seconds = seconds;
+            quiz = q;
+        } else if (kind == Room.QZ_ANSWER && q != null && q.id == id && b.length >= 9) {
+            q.answered = bb.getInt();
+        } else if (kind == Room.QZ_RESULT && b.length >= 7) {
+            if (q == null || q.id != id) return;
+            q.correct = bb.get() & 0xFF;
+            int n = bb.get() & 0xFF;
+            if (b.length < 7 + 4 * n) return;
+            q.counts = new int[n];
+            for (int i = 0; i < n; i++) q.counts[i] = bb.getInt();
+            q.board = new String(b, 7 + 4 * n, b.length - 7 - 4 * n, java.nio.charset.StandardCharsets.UTF_8);
+        } else {
+            return;
+        }
+        Ui u = ui;
+        if (u != null) u.quizChanged();
+    }
+
+    // ------------------------------------------------------------------ Teach mode: each helper tap becomes a guide step
+
+    volatile boolean teaching;
+    private String teacher;
+    /** Helper's side: phones where I turned Teach mode on. */
+    final Set<Integer> teachingOn = ConcurrentHashMap.newKeySet();
+
+    void sendTeach(int phoneId, boolean on) {
+        client.sendFleetCommand(phoneId, "teach", on ? "on" : "off");
+    }
+
+    private void teachStep(Room.Input in) {
+        Bitmap now = screens.get(myId);
+        if (now == null || guideShots.size() >= 40) return;
+        Bitmap step = now.copy(Bitmap.Config.ARGB_8888, true);
+        android.graphics.Canvas c = new android.graphics.Canvas(step);
+        float x = in.x * step.getWidth();
+        float y = in.y * step.getHeight();
+        float r = step.getWidth() / 14f;
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(android.graphics.Paint.Style.STROKE);
+        p.setStrokeWidth(r / 4);
+        p.setColor(0xFFFF3B30);
+        c.drawCircle(x, y, r, p);
+        p.setStyle(android.graphics.Paint.Style.FILL);
+        p.setColor(0xFFFF3B30);
+        float bx = Math.min(step.getWidth() - r, Math.max(r, x + r * 1.4f));
+        float by = Math.max(r, y - r * 1.4f);
+        c.drawCircle(bx, by, r * 0.75f, p);
+        p.setColor(0xFFFFFFFF);
+        p.setTextSize(r);
+        p.setTextAlign(android.graphics.Paint.Align.CENTER);
+        p.setFakeBoldText(true);
+        c.drawText(String.valueOf(guideShots.size() + 1), bx, by + r * 0.35f, p);
+        guideShots.add(step);
     }
 
     /** One chat line as shown on the phone. */
@@ -243,6 +588,7 @@ final class MeetingSession implements RoomClient.Listener {
                     .build();
             t.play();
             track = t;
+            holdAudioFocus(am);
             speakerOn = true;
             Thread th = new Thread(() -> {
                 while (speakerOn) {
@@ -261,6 +607,7 @@ final class MeetingSession implements RoomClient.Listener {
     boolean setMic(boolean on) {
         if (!on) {
             micOn = false;
+            releaseEffects();
             AudioRecord r = recorder;
             recorder = null;
             if (r != null) {
@@ -286,6 +633,7 @@ final class MeetingSession implements RoomClient.Listener {
                 return false;
             }
             r.startRecording();
+            cleanVoice(r.getAudioSessionId());
             recorder = r;
             micOn = true;
             Thread th = new Thread(() -> {
@@ -318,8 +666,13 @@ final class MeetingSession implements RoomClient.Listener {
     // ------------------------------------------------------------------ screen + control
 
     void setSharing(boolean on) {
+        if (on && !sharing && Tools.on(app, "scamradar") && onPhoneCall(app)) {
+            ScamRadar.tellFamily(app, server(), Lang.t("The screen was shared during a phone call. Please call and check."));
+        }
         sharing = on;
         if (!on) {
+            RemoteControlService svc = RemoteControlService.instance;
+            if (svc != null) svc.hideMarks();
             screens.remove(myId);
             if (controlledBy >= 0) clearControlledBy("Control ended because screen sharing stopped.");
         }
@@ -507,6 +860,9 @@ final class MeetingSession implements RoomClient.Listener {
 
     private void shutDown() {
         if (controlledBy >= 0) clearControlledBy(null);
+        RemoteControlService rcs = RemoteControlService.instance;
+        if (rcs != null) rcs.hideMarks();
+        teaching = false;
         MeetingLog l = log;
         log = null;
         if (l != null) l.end();
@@ -528,6 +884,8 @@ final class MeetingSession implements RoomClient.Listener {
         try {
             AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
             AudioRoute.stop(app);
+            if (focusReq != null && android.os.Build.VERSION.SDK_INT >= 26) am.abandonAudioFocusRequest((android.media.AudioFocusRequest) focusReq);
+            focusReq = null;
             am.setMode(AudioManager.MODE_NORMAL);
         } catch (Exception ignored) {
             // Ignore.
@@ -537,8 +895,148 @@ final class MeetingSession implements RoomClient.Listener {
         MeetingService.stopAll(app);
     }
 
+    // ------------------------------------------------------------------ clean voice, phone calls, weak network
+
+    private final List<android.media.audiofx.AudioEffect> effects = new ArrayList<>();
+
+    /** Echo cancelling, noise removal and steady loudness: needed because meetings play on the loudspeaker. */
+    private void cleanVoice(int sessionId) {
+        releaseEffects();
+        try {
+            if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                android.media.audiofx.AudioEffect e = android.media.audiofx.AcousticEchoCanceler.create(sessionId);
+                if (e != null) {
+                    e.setEnabled(true);
+                    effects.add(e);
+                }
+            }
+            if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                android.media.audiofx.AudioEffect e = android.media.audiofx.NoiseSuppressor.create(sessionId);
+                if (e != null) {
+                    e.setEnabled(true);
+                    effects.add(e);
+                }
+            }
+            if (android.media.audiofx.AutomaticGainControl.isAvailable()) {
+                android.media.audiofx.AudioEffect e = android.media.audiofx.AutomaticGainControl.create(sessionId);
+                if (e != null) {
+                    e.setEnabled(true);
+                    effects.add(e);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // This phone has no voice cleaning: the meeting still works.
+        }
+    }
+
+    private void releaseEffects() {
+        synchronized (effects) {
+            for (android.media.audiofx.AudioEffect e : effects) {
+                try {
+                    e.release();
+                } catch (RuntimeException ignored) {
+                    // Already gone.
+                }
+            }
+            effects.clear();
+        }
+    }
+
+    /** A normal phone call came: the meeting pauses (mic off, sound off) and comes back when the call ends. */
+    volatile boolean pausedForCall;
+    private boolean micBeforeCall;
+    private Object focusReq;
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private void holdAudioFocus(AudioManager am) {
+        if (android.os.Build.VERSION.SDK_INT < 26) return;
+        try {
+            android.media.AudioFocusRequest r = new android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build())
+                    .setOnAudioFocusChangeListener(this::onAudioFocus, mainHandler)
+                    .build();
+            focusReq = r;
+            am.requestAudioFocus(r);
+        } catch (RuntimeException ignored) {
+            // Works without focus.
+        }
+    }
+
+    private void onAudioFocus(int change) {
+        if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT || change == AudioManager.AUDIOFOCUS_LOSS) {
+            // Only a real phone call pauses the meeting (not a voice note or an alarm): check the call state.
+            if (onPhoneCall(app)) pauseForCall();
+            else mainHandler.postDelayed(() -> {
+                if (onPhoneCall(app)) pauseForCall();
+            }, 900);
+        } else if (change == AudioManager.AUDIOFOCUS_GAIN && pausedForCall) {
+            resumeAfterCall();
+        }
+    }
+
+    private void pauseForCall() {
+        if (pausedForCall || !speakerOn) return;
+        pausedForCall = true;
+        micBeforeCall = micOn;
+        if (micOn) setMic(false);
+        AudioTrack t = track;
+        if (t != null) t.setVolume(0f);
+        Ui u = ui;
+        if (u != null) {
+            u.toast(Lang.t("Phone call: your microphone is paused. You stay in the meeting."));
+            u.refresh();
+        }
+        mainHandler.postDelayed(callWatch, 3000);
+    }
+
+    /** Some phones never give the sound back after a call: check every few seconds too. */
+    private final Runnable callWatch = new Runnable() {
+        @Override
+        public void run() {
+            if (!pausedForCall || !speakerOn) return;
+            if (onPhoneCall(app)) mainHandler.postDelayed(this, 3000);
+            else resumeAfterCall();
+        }
+    };
+
+    private void resumeAfterCall() {
+        if (!pausedForCall) return;
+        pausedForCall = false;
+        mainHandler.removeCallbacks(callWatch);
+        if (!speakerOn) return;
+        try {
+            AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+            am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            AudioRoute.set(app, AudioRoute.current());
+        } catch (RuntimeException ignored) {
+            // Keep going.
+        }
+        AudioTrack t = track;
+        if (t != null) t.setVolume(1f);
+        boolean mic = micBeforeCall && app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (mic) setMic(true);
+        Ui u = ui;
+        if (u != null) {
+            u.toast(Lang.t(mic ? "Back in the meeting. Microphone on." : "Back in the meeting."));
+            u.refresh();
+        }
+    }
+
+    /** Data saver from the More menu: always send small pictures. */
+    volatile boolean dataSaver;
+
+    /** 0 good, 1 slow, 2 weak (or data saver): screens and camera pictures get smaller as it drops. */
+    int netLevel() {
+        return dataSaver ? 2 : client.netLevel();
+    }
+
     private void setMicQuietly() {
         micOn = false;
+        releaseEffects();
         AudioRecord r = recorder;
         recorder = null;
         if (r != null) {
@@ -945,6 +1443,15 @@ final class MeetingSession implements RoomClient.Listener {
     @Override
     public void onControlRequest(int fromId) {
         String name = nameOf(fromId);
+        if (Tools.on(app, "scamradar")) {
+            boolean call = onPhoneCall(app);
+            if (call || !trustedForControl()) {
+                ScamRadar.tellFamily(app, server(), call
+                        ? Lang.t("{name} asked to control the phone during a phone call. This is how most scams work.",
+                        name)
+                        : Lang.t("Someone outside the family ({name}) asked to control the phone.", name));
+            }
+        }
         if (!sharing && RemoteControlService.isOn(app) && RemoteControlService.instance != null && ui != null) {
             // One step for the owner: share the screen and allow, from the same question.
             pendingControlFrom = fromId;
@@ -1416,6 +1923,23 @@ final class MeetingSession implements RoomClient.Listener {
         if (fromId != controlledBy) return; // only the person this owner allowed (the hub checks it too)
         byte a = myAccess;
         RemoteControlService svc = RemoteControlService.instance;
+        if ("teach".equals(op)) { // the helper turns Teach mode on or off; the steps stay on this phone
+            if ("on".equals(arg)) {
+                guideShots.clear();
+                teaching = true;
+                teacher = nameOf(fromId);
+                Ui u = ui;
+                if (u != null) u.toast(Lang.t("{name} is teaching: every step is saved for you as a picture guide.",
+                        teacher));
+            } else if (teaching) {
+                teaching = false;
+                Ui u = ui;
+                if (u != null && !guideShots.isEmpty()) u.teachReady(teacher);
+                else if (!guideShots.isEmpty()) notifyOwner(Lang.t("{name} made a guide for you. Open Kindesk to save it.",
+                        teacher));
+            }
+            return;
+        }
         if ("doctor".equals(op)) { // a read-only health check: fine even for Watch only
             if (svc != null) svc.fleetCommand(op, arg);
             return;
@@ -1508,6 +2032,7 @@ final class MeetingSession implements RoomClient.Listener {
         if (input.code == 1 && input.action != Room.IN_GLOBAL && input.action != Room.IN_CHAR) {
             fleetBoostUntil = System.currentTimeMillis() + 4000; // the controller is looking at this phone
         }
+        if (teaching && (input.action == Room.IN_DOWN || input.action == Room.IN_CLICK)) teachStep(input);
         RemoteControlService svc = RemoteControlService.instance;
         if (svc != null) svc.input(input);
     }
