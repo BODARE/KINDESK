@@ -14,6 +14,7 @@
     <!-- Meetings: voice (only while you turn the mic on) and speakerphone -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Meetings: camera (only while you turn Camera on) -->
     <uses-permission android:name="android.permission.CAMERA" />
