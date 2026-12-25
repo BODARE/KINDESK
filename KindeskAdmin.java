@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -76,7 +77,11 @@ final class KindeskAdmin {
     KindeskAdmin(String key, File folder) {
         keyHash = key == null || key.trim().length() < 12 ? null : sha(key.trim());
         file = folder == null ? null : new File(folder, "admin-stats.properties");
+        installFile = folder == null ? null : new File(folder, "installs.tsv");
+        grantFile = folder == null ? null : new File(folder, "grants.tsv");
         load();
+        loadInstalls();
+        loadGrants();
     }
 
     static KindeskAdmin fromEnvironment() {
@@ -92,6 +97,42 @@ final class KindeskAdmin {
     }
 
     private volatile Granter granter;
+    private Supplier<String> proStats = () -> "{}";
+    /** Plans the owner gave from this panel: {email, plan, givenAt, until}. Only the owner sees this. */
+    private final List<String[]> grants = new ArrayList<>();
+    private File grantFile;
+
+    void proStats(Supplier<String> s) {
+        proStats = s;
+    }
+
+    private synchronized void logGrant(String email, String plan, int days) {
+        String e = email.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9@._+-]", "");
+        long now = System.currentTimeMillis();
+        grants.removeIf(g -> g[0].equals(e)); // one line per customer: the latest plan
+        grants.add(new String[] {e, plan, Long.toString(now), Long.toString(now + days * 86_400_000L)});
+        if (grantFile == null) return;
+        StringBuilder b = new StringBuilder();
+        for (String[] g : grants) b.append(String.join("\t", g)).append('\n');
+        try (OutputStream out = new FileOutputStream(grantFile)) {
+            out.write(b.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+            // Kept in memory.
+        }
+    }
+
+    private void loadGrants() {
+        if (grantFile == null || !grantFile.exists()) return;
+        try {
+            for (String line : new String(java.nio.file.Files.readAllBytes(grantFile.toPath()), StandardCharsets.UTF_8)
+                    .split("\n")) {
+                String[] g = line.split("\t");
+                if (g.length == 4) grants.add(g);
+            }
+        } catch (IOException ignored) {
+            // Start empty.
+        }
+    }
 
     void granter(Granter g) {
         granter = g;
@@ -130,6 +171,172 @@ final class KindeskAdmin {
         busy.incrementAndGet();
     }
 
+    // ------------------------------------------------------------------ installs (anonymous)
+
+    /*
+     * Each installed app has a random id made on the phone (it means nothing outside Kindesk). The server keeps
+     * only a hash of that id, when it was first and last seen, and the app version, platform, OS version, phone
+     * brand and app language. No names, numbers, emails or locations.
+     */
+    private final Map<String, String[]> installs = new HashMap<>(); // hash -> {first, last, platform, version, os, brand, lang}
+    private final TreeMap<String, Long> activePerDay = new TreeMap<>(); // day -> distinct apps opened that day
+    private File installFile;
+    private boolean installsChanged;
+
+    private static String clean(String s, int max) {
+        if (s == null) return "";
+        s = s.replaceAll("[^A-Za-z0-9 ._()+-]", "").trim();
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+
+    /** An installed app opened (or checked its plan). Called by the relay for /api/plan. */
+    synchronized void appSeen(String device, String app, String plan, boolean signedIn) {
+        if (device == null || device.length() < 8 || device.length() > 100) return;
+        String id = hex(sha("kindesk-install:" + device)).substring(0, 32);
+        String[] f = app == null ? new String[0] : app.split("\\|", -1);
+        String platform = clean(f.length > 0 ? f[0] : "", 12).toLowerCase(java.util.Locale.ROOT);
+        if (platform.isEmpty()) platform = "android";
+        long now = System.currentTimeMillis();
+        String today = LocalDate.now(ZONE).toString();
+        String[] v = installs.get(id);
+        if (v == null) {
+            if (installs.size() >= 500_000) return;
+            v = new String[] {Long.toString(now), "0", platform, "", "", "", "", "free", "0"};
+            installs.put(id, v);
+        }
+        if (v.length < 9) {
+            v = Arrays.copyOf(v, 9);
+            v[7] = "free";
+            v[8] = "0";
+            installs.put(id, v);
+        }
+        v[7] = plan == null ? "free" : clean(plan, 12);
+        v[8] = signedIn ? "1" : "0";
+        String lastDay = Instant.ofEpochMilli(Long.parseLong(v[1])).atZone(ZONE).toLocalDate().toString();
+        if (!today.equals(lastDay)) activePerDay.merge(today, 1L, Long::sum);
+        v[1] = Long.toString(now);
+        v[2] = platform;
+        if (f.length > 1) v[3] = clean(f[1], 20);
+        if (f.length > 2) v[4] = clean(f[2], 40);
+        if (f.length > 3) v[5] = clean(f[3], 24);
+        if (f.length > 4) v[6] = clean(f[4], 8);
+        while (activePerDay.size() > 90) activePerDay.pollFirstEntry();
+        installsChanged = true;
+    }
+
+    private static List<Map.Entry<String, Integer>> top(Map<String, Integer> m, int n) {
+        List<Map.Entry<String, Integer>> l = new ArrayList<>(m.entrySet());
+        l.sort((a, b) -> b.getValue() - a.getValue());
+        return l.subList(0, Math.min(n, l.size()));
+    }
+
+    private static void list(StringBuilder j, String name, Map<String, Integer> m) {
+        j.append(",\"").append(name).append("\":[");
+        boolean first = true;
+        for (Map.Entry<String, Integer> e : top(m, 8)) {
+            j.append(first ? "" : ",").append("[\"").append(e.getKey().isEmpty() ? "unknown" : e.getKey()).append("\",")
+                    .append(e.getValue()).append(']');
+            first = false;
+        }
+        j.append(']');
+    }
+
+    private void installsJson(StringBuilder j, long now) {
+        LocalDate today = LocalDate.now(ZONE);
+        long dayStart = today.atStartOfDay(ZONE).toInstant().toEpochMilli();
+        int total = 0, android = 0, windows = 0, newToday = 0, new7 = 0, dau = 0, wau = 0, mau = 0, gone = 0;
+        Map<String, Integer> newPerDay = new HashMap<>();
+        Map<String, Integer> versions = new HashMap<>(), brands = new HashMap<>(), oses = new HashMap<>(),
+                langs = new HashMap<>(), planUse = new HashMap<>();
+        int signed = 0;
+        for (String[] v : installs.values()) {
+            long first = Long.parseLong(v[0]);
+            long last = Long.parseLong(v[1]);
+            total++;
+            if ("windows".equals(v[2])) windows++;
+            else android++;
+            if (first >= dayStart) newToday++;
+            if (now - first < 7 * 86400_000L) new7++;
+            if (last >= dayStart) dau++;
+            if (now - last < 7 * 86400_000L) wau++;
+            if (now - last < 30 * 86400_000L) {
+                mau++;
+                versions.merge(v[3], 1, Integer::sum);
+                brands.merge(v[5], 1, Integer::sum);
+                oses.merge(v[4].isEmpty() ? "" : ("windows".equals(v[2]) ? "" : "Android ") + v[4], 1, Integer::sum);
+                langs.merge(v[6], 1, Integer::sum);
+                planUse.merge(v.length > 7 && v[7] != null ? v[7] : "free", 1, Integer::sum);
+                if (v.length > 8 && "1".equals(v[8])) signed++;
+            } else {
+                gone++;
+            }
+            newPerDay.merge(Instant.ofEpochMilli(first).atZone(ZONE).toLocalDate().toString(), 1, Integer::sum);
+        }
+        j.append(",\"installs\":{\"total\":").append(total).append(",\"android\":").append(android)
+                .append(",\"windows\":").append(windows).append(",\"newToday\":").append(newToday)
+                .append(",\"new7\":").append(new7).append(",\"dau\":").append(dau).append(",\"wau\":").append(wau)
+                .append(",\"mau\":").append(mau).append(",\"quiet30\":").append(gone).append(",\"days\":[");
+        for (int i = 13; i >= 0; i--) {
+            String k = today.minusDays(i).toString();
+            j.append(i < 13 ? "," : "").append("{\"d\":\"").append(k).append("\",\"new\":")
+                    .append(newPerDay.getOrDefault(k, 0)).append(",\"active\":").append(activePerDay.getOrDefault(k, 0L))
+                    .append('}');
+        }
+        j.append(']');
+        list(j, "versions", versions);
+        list(j, "brands", brands);
+        list(j, "os", oses);
+        list(j, "langs", langs);
+        list(j, "plans", planUse);
+        j.append(",\"signedIn\":").append(signed).append('}');
+        j.append(",\"pro\":").append(proStats.get());
+        j.append(",\"grants\":[");
+        boolean first = true;
+        for (int i = grants.size() - 1, n = 0; i >= 0 && n < 50; i--, n++) {
+            String[] g = grants.get(i);
+            long until = Long.parseLong(g[3]);
+            j.append(first ? "" : ",").append("{\"email\":\"").append(g[0]).append("\",\"plan\":\"").append(g[1])
+                    .append("\",\"at\":").append(g[2]).append(",\"until\":").append(until).append(",\"active\":")
+                    .append(until > now && !"free".equals(g[1])).append('}');
+            first = false;
+        }
+        j.append(']');
+    }
+
+    private void loadInstalls() {
+        if (installFile == null || !installFile.exists()) return;
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                new FileInputStream(installFile), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                String[] f = line.split("\t", -1);
+                if ((f.length == 9 || f.length == 11) && "i".equals(f[0])) {
+                    installs.put(f[1], Arrays.copyOfRange(f, 2, f.length));
+                } else if (f.length == 3 && "a".equals(f[0])) {
+                    activePerDay.put(f[1], Long.parseLong(f[2]));
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Start from what was read.
+        }
+    }
+
+    private void saveInstalls() {
+        if (installFile == null || !installsChanged) return;
+        File tmp = new File(installFile.getPath() + ".tmp");
+        try (java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(new FileOutputStream(tmp),
+                StandardCharsets.UTF_8))) {
+            for (Map.Entry<String, String[]> e : installs.entrySet()) {
+                w.write("i\t" + e.getKey() + "\t" + String.join("\t", e.getValue()) + "\n");
+            }
+            for (Map.Entry<String, Long> e : activePerDay.entrySet()) w.write("a\t" + e.getKey() + "\t" + e.getValue() + "\n");
+        } catch (IOException e) {
+            return;
+        }
+        if (tmp.renameTo(installFile)) installsChanged = false;
+        else tmp.delete();
+    }
+
     /** Called every few seconds: people online now, and data sent since the last call. */
     synchronized void sample() {
         long now = System.currentTimeMillis();
@@ -159,6 +366,7 @@ final class KindeskAdmin {
     // ------------------------------------------------------------------ saving (only works where the disk is kept)
 
     synchronized void save() {
+        saveInstalls();
         if (file == null) return;
         Properties p = new Properties();
         for (Map.Entry<String, long[]> e : days.entrySet()) {
@@ -260,6 +468,7 @@ final class KindeskAdmin {
                     days = 30;
                 }
                 String msg = granter.grant(f.getOrDefault("email", ""), f.getOrDefault("plan", "free"), days);
+                if (msg.startsWith("Done") || msg.startsWith("Plan removed")) logGrant(f.getOrDefault("email", ""), f.getOrDefault("plan", "free"), days);
                 send(s, 200, "application/json", "{\"message\":\"" + msg.replace("\"", "'") + "\"}", null);
                 return;
             }
@@ -412,6 +621,7 @@ final class KindeskAdmin {
         String today = LocalDate.now(ZONE).toString();
         j.append("],\"accounts\":{\"total\":").append(times.length).append(",\"today\":")
                 .append(signups.getOrDefault(today, 0)).append('}');
+        installsJson(j, now);
 
         Runtime rt = Runtime.getRuntime();
         double cpu = -1;
@@ -580,6 +790,31 @@ final class KindeskAdmin {
             + "<div class=\"card te\"><div class=\"lab\">Downloads (all time)</div><div class=\"big\" id=\"dl\">–</div><div class=\"sm\" id=\"dl2\"></div></div>"
             + "<div class=\"card te\"><div class=\"lab\">Accounts</div><div class=\"big\" id=\"ac\">–</div><div class=\"sm\" id=\"ac2\"></div></div>"
             + "</div>"
+            + "<div class=\"g k4 sec\">"
+            + "<div class=\"card hi\"><div class=\"lab\">Installed apps (all time)</div><div class=\"big\" id=\"in\">–</div><div class=\"sm\" id=\"in2\"></div></div>"
+            + "<div class=\"card hi\"><div class=\"lab\">New installs today</div><div class=\"big\" id=\"nw\">–</div><div class=\"sm\" id=\"nw2\"></div></div>"
+            + "<div class=\"card te\"><div class=\"lab\">Opened the app today</div><div class=\"big\" id=\"da\">–</div><div class=\"sm\" id=\"da2\"></div></div>"
+            + "<div class=\"card te\"><div class=\"lab\">Active this month</div><div class=\"big\" id=\"ma\">–</div><div class=\"sm\" id=\"ma2\"></div></div>"
+            + "</div>"
+            + "<div class=\"g k2 sec\">"
+            + "<div class=\"card\"><h2>New installs, last 14 days</h2><div class=\"sm\">Apps opened for the first time each day</div>"
+            + "<div class=\"bars\" id=\"idays\"></div></div>"
+            + "<div class=\"card\"><h2>Daily active apps, last 14 days</h2><div class=\"sm\">Different apps opened each day</div>"
+            + "<div class=\"bars\" id=\"adays\"></div></div></div>"
+            + "<div class=\"g k4 sec\">"
+            + "<div class=\"card\"><h2>App versions</h2><table id=\"tv\"></table></div>"
+            + "<div class=\"card\"><h2>Phone brands</h2><table id=\"tb\"></table></div>"
+            + "<div class=\"card\"><h2>Android / Windows version</h2><table id=\"to\"></table></div>"
+            + "<div class=\"card\"><h2>App language</h2><table id=\"tl\"></table></div></div>"
+            + "<div class=\"g k4 sec\">"
+            + "<div class=\"card hi\"><div class=\"lab\">On Free</div><div class=\"big\" id=\"pf\">–</div><div class=\"sm\" id=\"pf2\"></div></div>"
+            + "<div class=\"card hi\"><div class=\"lab\">Paying accounts</div><div class=\"big\" id=\"pp\">–</div><div class=\"sm\" id=\"pp2\"></div></div>"
+            + "<div class=\"card te\"><div class=\"lab\">Signed in (active apps)</div><div class=\"big\" id=\"ps\">–</div><div class=\"sm\" id=\"ps2\"></div></div>"
+            + "<div class=\"card te\"><div class=\"lab\">AI credits used this month</div><div class=\"big\" id=\"pa\">–</div><div class=\"sm\" id=\"pa2\"></div></div>"
+            + "</div>"
+            + "<div class=\"g k2 sec\">"
+            + "<div class=\"card\"><h2>Active apps by plan</h2><div class=\"sm\">Apps opened in the last 30 days</div><table id=\"tp\"></table></div>"
+            + "<div class=\"card\"><h2>Paid customers you added</h2><div class=\"sm\">From Give a plan below. Only you see this list.</div><table id=\"tg\"></table></div></div>"
             + "<div class=\"g k2 sec\">"
             + "<div class=\"card\"><h2>Last 14 days</h2><div class=\"sm\">Meetings and help sessions started each day</div>"
             + "<div class=\"bars\" id=\"days\"></div></div>"
@@ -625,6 +860,22 @@ final class KindeskAdmin {
             + "$('on').textContent=fmt(d.live.online);$('on2').textContent='Peak '+fmt(d.totals.peak)+(d.totals.peakAt?' · '+new Date(d.totals.peakAt).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'');"
             + "$('rm').textContent=fmt(d.live.active);$('rm2').textContent=fmt(d.live.inRooms)+' people inside · '+fmt(d.live.rooms-d.live.active)+' waiting for someone';"
             + "$('ac').textContent=fmt(d.accounts.total);$('ac2').textContent='+'+fmt(d.accounts.today)+' signed up today';"
+            + "const I=d.installs;$('in').textContent=fmt(I.total);$('in2').textContent=fmt(I.android)+' Android · '+fmt(I.windows)+' Windows';"
+            + "$('nw').textContent=fmt(I.newToday);$('nw2').textContent=fmt(I.new7)+' in the last 7 days';"
+            + "$('da').textContent=fmt(I.dau);$('da2').textContent=fmt(I.wau)+' in the last 7 days';"
+            + "$('ma').textContent=fmt(I.mau);$('ma2').textContent=fmt(I.quiet30)+' not opened for 30+ days';"
+            + "bars($('idays'),I.days,x=>x.new,x=>x.d.slice(8));bars($('adays'),I.days,x=>x.active,x=>x.d.slice(8),'t');"
+            + "const tab=(id,l)=>$(id).innerHTML=l.length?l.map(r=>'<tr><td>'+esc(r[0])+'</td><td class=n><b>'+fmt(r[1])+'</b></td></tr>').join(''):'<div class=empty>No data yet.</div>';"
+            + "tab('tv',I.versions);tab('tb',I.brands);tab('to',I.os);tab('tl',I.langs.map(r=>[({mr:'Marathi',hi:'Hindi',en:'English'})[r[0]]||r[0],r[1]]));"
+            + "const P=d.pro||{},pn={free:'Free',care:'Kindesk Care',pro:'Kindesk Pro',institution:'Institution'};"
+            + "const paid=(P.care||0)+(P.pro||0)+(P.institution||0);const fr=(I.plans.find(r=>r[0]=='free')||[0,0])[1];"
+            + "$('pf').textContent=fmt(fr);$('pf2').textContent=P.launch?'Launch offer: everyone gets Premium free until '+P.freeUntil:'Free plan after the launch offer';"
+            + "$('pp').textContent=fmt(paid);$('pp2').textContent=fmt(P.care)+' Care · '+fmt(P.pro)+' Pro · '+fmt(P.institution)+' Institution'+(P.expired?' · '+fmt(P.expired)+' ran out':'');"
+            + "$('ps').textContent=fmt(I.signedIn);$('ps2').textContent=fmt(I.mau-I.signedIn)+' use it without an account';"
+            + "$('pa').textContent=fmt(P.aiCredits);$('pa2').textContent=P.aiOn?fmt(P.aiUsers)+' apps or accounts used AI':'AI is off (no Sarvam key)';"
+            + "tab('tp',I.plans.map(r=>[pn[r[0]]||r[0],r[1]]));"
+            + "$('tg').innerHTML=d.grants.length?'<tr><th>Email</th><th>Plan</th><th class=n>Until</th></tr>'+d.grants.map(g=>'<tr><td>'+esc(g.email)+'</td><td>'+esc(pn[g.plan]||g.plan)"
+            + "+'</td><td class=n'+(g.active?'':' style=\"color:#e5484d\"')+'>'+new Date(g.until).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+(g.active?'':' (ended)')+'</td></tr>').join(''):'<div class=empty>No paid customers added yet.</div>';"
             + "bars($('days'),d.days,x=>x.meetings,x=>x.d.slice(8));"
             + "bars($('hours'),d.hours,x=>x.peak,x=>x.h,'t');"
             + "$('tot').innerHTML=[['Meetings and help sessions',d.totals.meetings],['People who joined',d.totals.joins],"
@@ -642,7 +893,7 @@ final class KindeskAdmin {
             + "+d.days.slice().reverse().slice(0,7).map(x=>'<tr><td>'+new Date(x.d+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})"
             + "+'</td><td class=n>'+fmt(x.meetings)+'</td><td class=n>'+fmt(x.joins)+'</td><td class=n>'+fmt(x.peak)+'</td><td class=n>'+fmt(x.signups)"
             + "+'</td><td class=n>'+mb(x.bytes)+'</td></tr>').join('');"
-            + "$('note').innerHTML='Counts only: Kindesk never stores who met whom, room codes, screens, voices or messages.'"
+            + "$('note').innerHTML='Counts only: Kindesk never stores who met whom, room codes, screens, voices or messages. Installs are counted by a random app id, never by name, number or email.'"
             + "+(d.server.diskKept?'':' On the free server, history and accounts start again from zero whenever the server restarts or sleeps; a Render disk keeps them.')}"
             + "async function gh(){try{const r=await fetch('https://api.github.com/repos/BODARE/KINDESK/releases?per_page=100');"
             + "if(!r.ok)throw 0;const rs=await r.json();const by={};let tot=0;"

@@ -114,6 +114,34 @@ final class KindeskPro {
         return plans.size();
     }
 
+    /** Owner panel: accounts on each paid plan now, plans that ran out, and AI credits used this month. */
+    synchronized String statsJson() {
+        long now = System.currentTimeMillis();
+        int care = 0, pro = 0, inst = 0, expired = 0;
+        for (String k : plans.stringPropertyNames()) {
+            String[] p = plans.getProperty(k).split("\\|");
+            long until = p.length > 1 ? parseLong(p[1]) : 0;
+            if (until > 0 && until < now) {
+                expired++;
+                continue;
+            }
+            if ("care".equals(p[0])) care++;
+            else if ("pro".equals(p[0])) pro++;
+            else if ("institution".equals(p[0])) inst++;
+        }
+        String month = LocalDate.now(KindeskAdmin.ZONE).toString().substring(0, 7);
+        long credits = 0;
+        int users = 0;
+        for (String k : usage.stringPropertyNames()) {
+            if (!k.startsWith(month + "|")) continue;
+            credits += parseLong(usage.getProperty(k, "0"));
+            users++;
+        }
+        return "{\"care\":" + care + ",\"pro\":" + pro + ",\"institution\":" + inst + ",\"expired\":" + expired
+                + ",\"launch\":" + launch() + ",\"freeUntil\":\"" + freeUntil + "\",\"aiOn\":" + aiOn()
+                + ",\"aiCredits\":" + credits + ",\"aiUsers\":" + users + "}";
+    }
+
     private String meterKey(String userId, String device) {
         String month = LocalDate.now(KindeskAdmin.ZONE).toString().substring(0, 7);
         return month + "|" + (userId != null ? "u" + userId : "d" + device);

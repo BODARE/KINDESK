@@ -47,6 +47,7 @@ public final class KindeskRelay {
             for (RelayRoom r : rooms.values()) list.add(new KindeskAdmin.Live(1 + r.members.size(), r.started));
             return list;
         }, accounts::createdTimes);
+        admin.proStats(pro::statsJson);
         admin.granter((email, plan, days) -> {
             if (email == null || !email.contains("@")) return "Type the email of their Kindesk account.";
             if (!plan.matches("free|care|pro|institution")) return "Unknown plan.";
@@ -547,6 +548,9 @@ public final class KindeskRelay {
                 Map<String, String> f = KindeskAccounts.fields(body);
                 String device = WebSocket.header(head, "X-Device");
                 if (device == null) device = f.get("device");
+                if (path.equals("/api/plan")) {
+                    admin.appSeen(device, WebSocket.header(head, "X-App"), pro.planOf(userId), userId != null);
+                }
                 String json = path.equals("/api/plan") ? pro.planJson(userId, device == null ? "" : device)
                         : "POST".equals(method) ? pro.ai(userId, device, f, who) : KindeskPro.error("Use POST.");
                 apiResponse(s, new KindeskAccounts.Response(200, json, "application/json; charset=utf-8"));
