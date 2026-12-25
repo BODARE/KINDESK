@@ -48,6 +48,7 @@ public final class KindeskRelay {
             return list;
         }, accounts::createdTimes);
         admin.proStats(pro::statsJson);
+        admin.userIdOf(e -> Account.userIdFor(e.trim()));
         admin.granter((email, plan, days) -> {
             if (email == null || !email.contains("@")) return "Type the email of their Kindesk account.";
             if (!plan.matches("free|care|pro|institution")) return "Unknown plan.";
@@ -515,6 +516,7 @@ public final class KindeskRelay {
         try {
             String method = first.split(" ")[0];
             int q = path.indexOf('?');
+            String query = q >= 0 ? path.substring(q + 1) : "";
             if (q >= 0) path = path.substring(0, q);
             int length = 0;
             String cl = WebSocket.header(head, "Content-Length");
@@ -549,7 +551,8 @@ public final class KindeskRelay {
                 String device = WebSocket.header(head, "X-Device");
                 if (device == null) device = f.get("device");
                 if (path.equals("/api/plan")) {
-                    admin.appSeen(device, WebSocket.header(head, "X-App"), pro.planOf(userId), userId != null);
+                    admin.appSeen(device, WebSocket.header(head, "X-App"), pro.planOf(userId), userId,
+                            KindeskAccounts.fields(query.getBytes(StandardCharsets.UTF_8)).get("u"));
                 }
                 String json = path.equals("/api/plan") ? pro.planJson(userId, device == null ? "" : device)
                         : "POST".equals(method) ? pro.ai(userId, device, f, who) : KindeskPro.error("Use POST.");

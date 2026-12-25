@@ -78,6 +78,7 @@ final class MeetingExtras {
     }
 
     static void aiMinutes(MeetingActivity a, MeetingSession s) {
+        Usage.count(a, "ai_minutes");
         if (!needTranscript(a, s)) return;
         runAi(a, Lang.t("AI is writing the minutes…"),
                 () -> Plans.ai(a, s.server(), "minutes", s.transcript(), null, myLang(), null),
@@ -93,6 +94,7 @@ final class MeetingExtras {
     }
 
     static void chooseCaptionLang(MeetingActivity a, MeetingSession s) {
+        Usage.count(a, "translate");
         String[] codes = {"mr", "hi", "en", null};
         String[] names = {"मराठी", "हिंदी", "English", Lang.t("Off")};
         new AlertDialog.Builder(a)
@@ -110,6 +112,7 @@ final class MeetingExtras {
     }
 
     static void askMeeting(MeetingActivity a, MeetingSession s) {
+        Usage.count(a, "ai_ask");
         if (!needTranscript(a, s)) return;
         EditText q = Ui.input(a, Lang.t("e.g. What price did we agree?"), InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -130,6 +133,7 @@ final class MeetingExtras {
 
     /** Task tracker: who does what by when. Add during the meeting; share the list any time. */
     static void showTasks(MeetingActivity a, MeetingSession s) {
+        Usage.count(a, "tasks");
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(a, 20);
@@ -165,6 +169,7 @@ final class MeetingExtras {
 
     /** Sends text through WhatsApp or any app the person picks. */
     static void sharePack(Context a, String text) {
+        Usage.count(a, "meeting_pack");
         android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(android.content.Intent.EXTRA_TEXT, text);

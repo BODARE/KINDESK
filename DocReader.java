@@ -54,6 +54,7 @@ final class DocReader {
     }
 
     static void explain(Activity a, String server, Bitmap picture) {
+        Usage.count(a, "doc_reader");
         AlertDialog wait = new AlertDialog.Builder(a)
                 .setMessage(Lang.t("Reading the paper… (about 20 seconds)"))
                 .setCancelable(false)
