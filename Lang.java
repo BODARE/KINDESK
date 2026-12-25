@@ -154,6 +154,8 @@ final class Lang {
         put("Share", "शेयर", "शेअर");
         put("Lower", "हाथ नीचे", "हात खाली");
         put("Raise", "हाथ उठाएँ", "हात वर");
+        put("Help improve Kindesk", "Kindesk को बेहतर बनाने में मदद करें", "Kindesk सुधारायला मदत करा");
+        put("Sends only numbers: minutes used and which tools were used. Never names, codes, screens or messages.", "सिर्फ़ संख्याएँ भेजता है: कितने मिनट और कौन से टूल इस्तेमाल हुए। नाम, कोड, स्क्रीन या मैसेज कभी नहीं।", "फक्त आकडे पाठवते: किती मिनिटे आणि कोणती साधने वापरली. नावे, कोड, स्क्रीन किंवा मेसेज कधीच नाहीत.");
         put("{name} is pointing on your screen. Turn on the Kindesk helper switch to see it on top of your apps.", "{name} आपकी स्क्रीन पर इशारा कर रहे हैं। इसे अपने ऐप्स के ऊपर देखने के लिए Kindesk हेल्पर स्विच चालू करें।", "{name} तुमच्या स्क्रीनवर खूण करत आहेत. ती तुमच्या ॲप्सवर दिसण्यासाठी Kindesk हेल्पर स्विच चालू करा.");
         put("Sent: {name}", "भेजा गया: {name}", "पाठवले: {name}");
         put("Could not send {name}.", "{name} नहीं भेजा जा सका।", "{name} पाठवता आले नाही.");

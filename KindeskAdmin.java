@@ -79,9 +79,13 @@ final class KindeskAdmin {
         file = folder == null ? null : new File(folder, "admin-stats.properties");
         installFile = folder == null ? null : new File(folder, "installs.tsv");
         grantFile = folder == null ? null : new File(folder, "grants.tsv");
+        useFile = folder == null ? null : new File(folder, "usage-by-app.tsv");
+        payFile = folder == null ? null : new File(folder, "transactions.tsv");
         load();
         loadInstalls();
         loadGrants();
+        loadUses();
+        loadPayments();
     }
 
     static KindeskAdmin fromEnvironment() {
@@ -106,11 +110,75 @@ final class KindeskAdmin {
         proStats = s;
     }
 
+    // Transactions: every payment or plan you record here, newest last. {at, email, plan, days, amount, method, note}
+    private final List<String[]> payments = new ArrayList<>();
+    private File payFile;
+
+    private static String field(String s, int max) {
+        if (s == null) return "";
+        s = s.replaceAll("[\\t\\n\\r\"\\\\<>]", " ").trim();
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+
+    private synchronized void logPayment(String email, String plan, int days, long amount, String method, String note) {
+        String[] p = {Long.toString(System.currentTimeMillis()), field(email.trim().toLowerCase(java.util.Locale.ROOT), 120),
+                plan, Integer.toString(days), Long.toString(amount), field(method, 20), field(note, 120)};
+        payments.add(p);
+        if (payFile == null) return;
+        try (OutputStream out = new FileOutputStream(payFile, true)) {
+            out.write((String.join("\t", p) + "\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+            // Kept in memory.
+        }
+    }
+
+    private void loadPayments() {
+        if (payFile == null || !payFile.exists()) return;
+        try {
+            for (String line : new String(java.nio.file.Files.readAllBytes(payFile.toPath()), StandardCharsets.UTF_8)
+                    .split("\n")) {
+                String[] p = line.split("\t", -1);
+                if (p.length == 7) payments.add(p);
+            }
+        } catch (IOException ignored) {
+            // Start empty.
+        }
+    }
+
+    private void paymentsJson(StringBuilder j) {
+        String month = LocalDate.now(ZONE).toString().substring(0, 7);
+        long monthTotal = 0, allTotal = 0;
+        int monthCount = 0;
+        for (String[] p : payments) {
+            long amt = Long.parseLong(p[4]);
+            allTotal += amt;
+            if (Instant.ofEpochMilli(Long.parseLong(p[0])).atZone(ZONE).toLocalDate().toString().startsWith(month)) {
+                monthTotal += amt;
+                if (amt > 0) monthCount++;
+            }
+        }
+        j.append(",\"money\":{\"month\":").append(monthTotal).append(",\"monthCount\":").append(monthCount)
+                .append(",\"all\":").append(allTotal).append(",\"count\":").append(payments.size()).append(",\"list\":[");
+        for (int i = payments.size() - 1, n = 0; i >= 0 && n < 100; i--, n++) {
+            String[] p = payments.get(i);
+            j.append(n > 0 ? "," : "").append("{\"at\":").append(p[0]).append(",\"email\":\"").append(p[1])
+                    .append("\",\"plan\":\"").append(p[2]).append("\",\"days\":").append(p[3]).append(",\"amount\":")
+                    .append(p[4]).append(",\"method\":\"").append(p[5]).append("\",\"note\":\"").append(p[6]).append("\"}");
+        }
+        j.append("]}");
+    }
+
     private synchronized void logGrant(String email, String plan, int days) {
         String e = email.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9@._+-]", "");
         long now = System.currentTimeMillis();
         grants.removeIf(g -> g[0].equals(e)); // one line per customer: the latest plan
-        grants.add(new String[] {e, plan, Long.toString(now), Long.toString(now + days * 86_400_000L)});
+        String uid = "";
+        try {
+            uid = userIdOf.apply(e);
+        } catch (RuntimeException ignored) {
+            // No id.
+        }
+        grants.add(new String[] {e, plan, Long.toString(now), Long.toString(now + days * 86_400_000L), uid});
         if (grantFile == null) return;
         StringBuilder b = new StringBuilder();
         for (String[] g : grants) b.append(String.join("\t", g)).append('\n');
@@ -127,7 +195,8 @@ final class KindeskAdmin {
             for (String line : new String(java.nio.file.Files.readAllBytes(grantFile.toPath()), StandardCharsets.UTF_8)
                     .split("\n")) {
                 String[] g = line.split("\t");
-                if (g.length == 4) grants.add(g);
+                if (g.length == 4) grants.add(new String[] {g[0], g[1], g[2], g[3], ""});
+                else if (g.length == 5) grants.add(g);
             }
         } catch (IOException ignored) {
             // Start empty.
@@ -190,6 +259,138 @@ final class KindeskAdmin {
     }
 
     /** An installed app opened (or checked its plan). Called by the relay for /api/plan. */
+    // What each app did (numbers only): minutes by kind, tool counts, minutes per day, opens.
+    static final class Use {
+        String user = "";
+        long opens;
+        final TreeMap<String, Long> counts = new TreeMap<>();
+        final TreeMap<String, Long> days = new TreeMap<>();
+    }
+
+    private final Map<String, Use> uses = new HashMap<>();
+    private File useFile;
+    private java.util.function.Function<String, String> userIdOf = e -> "";
+
+    void userIdOf(java.util.function.Function<String, String> f) {
+        userIdOf = f;
+    }
+
+    synchronized void appSeen(String device, String app, String plan, String userId, String usage) {
+        appSeen(device, app, plan, userId != null);
+        if (device == null || device.length() < 8 || device.length() > 100) return;
+        String id = hex(sha("kindesk-install:" + device)).substring(0, 32);
+        if (!installs.containsKey(id)) return;
+        Use u = uses.computeIfAbsent(id, k -> new Use());
+        u.opens++;
+        if (userId != null) u.user = userId;
+        if (usage != null && usage.length() < 2000) {
+            String today = LocalDate.now(ZONE).toString();
+            int n = 0;
+            for (String pair : usage.split(",")) {
+                int eq = pair.indexOf('=');
+                if (eq < 0 || ++n > 40) continue;
+                String k = pair.substring(0, eq);
+                if (!k.matches("[mf]\\.[a-z_]{1,24}")) continue;
+                long v;
+                try {
+                    v = Long.parseLong(pair.substring(eq + 1));
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                if (v <= 0 || v > 100_000) continue;
+                u.counts.merge(k, v, Long::sum);
+                if (k.startsWith("m.")) u.days.merge(today, v, Long::sum);
+            }
+            while (u.days.size() > 30) u.days.pollFirstEntry();
+        }
+        installsChanged = true;
+    }
+
+    /** Owner panel: the apps seen most recently, with what each one did. */
+    synchronized String usersJson() {
+        List<Map.Entry<String, String[]>> all = new ArrayList<>(installs.entrySet());
+        all.sort((a, b) -> Long.compare(Long.parseLong(b.getValue()[1]), Long.parseLong(a.getValue()[1])));
+        Map<String, String> emailOf = new HashMap<>();
+        for (String[] g : grants) if (g.length > 4 && !g[4].isEmpty()) emailOf.put(g[4], g[0]);
+        LocalDate today = LocalDate.now(ZONE);
+        StringBuilder j = new StringBuilder("[");
+        for (int i = 0; i < Math.min(300, all.size()); i++) {
+            String id = all.get(i).getKey();
+            String[] v = all.get(i).getValue();
+            Use u = uses.get(id);
+            long minutes = 0;
+            StringBuilder c = new StringBuilder();
+            if (u != null) {
+                for (Map.Entry<String, Long> e : u.counts.entrySet()) {
+                    if (e.getKey().startsWith("m.")) minutes += e.getValue();
+                    c.append(c.length() > 0 ? "," : "").append('"').append(e.getKey()).append("\":").append(e.getValue());
+                }
+            }
+            String email = u == null || u.user.isEmpty() ? null : emailOf.get(u.user);
+            j.append(i > 0 ? "," : "").append("{\"id\":\"").append(id.substring(0, 6).toUpperCase(java.util.Locale.ROOT))
+                    .append("\",\"platform\":\"").append(v[2]).append("\",\"version\":\"").append(v[3])
+                    .append("\",\"os\":\"").append(v[4]).append("\",\"brand\":\"").append(v[5])
+                    .append("\",\"lang\":\"").append(v[6]).append("\",\"plan\":\"").append(v.length > 7 ? v[7] : "free")
+                    .append("\",\"signed\":").append(v.length > 8 && "1".equals(v[8])).append(",\"first\":").append(v[0])
+                    .append(",\"last\":").append(v[1]).append(",\"opens\":").append(u == null ? 0 : u.opens)
+                    .append(",\"minutes\":").append(minutes).append(",\"email\":")
+                    .append(email == null ? "null" : "\"" + email + "\"").append(",\"counts\":{").append(c)
+                    .append("},\"days\":[");
+            for (int d = 13; d >= 0; d--) {
+                String k = today.minusDays(d).toString();
+                j.append(d < 13 ? "," : "").append(u == null ? 0 : u.days.getOrDefault(k, 0L));
+            }
+            j.append("]}");
+        }
+        return j.append(']').toString();
+    }
+
+    private void loadUses() {
+        if (useFile == null || !useFile.exists()) return;
+        try {
+            for (String line : new String(java.nio.file.Files.readAllBytes(useFile.toPath()), StandardCharsets.UTF_8)
+                    .split("\n")) {
+                String[] f = line.split("\t", -1);
+                if (f.length != 5) continue;
+                Use u = new Use();
+                u.user = f[1];
+                u.opens = Long.parseLong(f[2]);
+                for (String kv : f[3].split(";")) {
+                    int c = kv.indexOf(':');
+                    if (c > 0) u.counts.put(kv.substring(0, c), Long.parseLong(kv.substring(c + 1)));
+                }
+                for (String kv : f[4].split(";")) {
+                    int c = kv.lastIndexOf(':');
+                    if (c > 0) u.days.put(kv.substring(0, c), Long.parseLong(kv.substring(c + 1)));
+                }
+                uses.put(f[0], u);
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Start from what was read.
+        }
+    }
+
+    private void saveUses() {
+        if (useFile == null) return;
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<String, Use> e : uses.entrySet()) {
+            Use u = e.getValue();
+            StringBuilder c = new StringBuilder();
+            for (Map.Entry<String, Long> x : u.counts.entrySet()) c.append(c.length() > 0 ? ";" : "").append(x.getKey()).append(':').append(x.getValue());
+            StringBuilder d = new StringBuilder();
+            for (Map.Entry<String, Long> x : u.days.entrySet()) d.append(d.length() > 0 ? ";" : "").append(x.getKey()).append(':').append(x.getValue());
+            b.append(e.getKey()).append('\t').append(u.user).append('\t').append(u.opens).append('\t').append(c).append('\t')
+                    .append(d).append('\n');
+        }
+        File tmp = new File(useFile.getPath() + ".tmp");
+        try (OutputStream out = new FileOutputStream(tmp)) {
+            out.write(b.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            return;
+        }
+        if (!tmp.renameTo(useFile)) tmp.delete();
+    }
+
     synchronized void appSeen(String device, String app, String plan, boolean signedIn) {
         if (device == null || device.length() < 8 || device.length() > 100) return;
         String id = hex(sha("kindesk-install:" + device)).substring(0, 32);
@@ -289,6 +490,7 @@ final class KindeskAdmin {
         list(j, "langs", langs);
         list(j, "plans", planUse);
         j.append(",\"signedIn\":").append(signed).append('}');
+        paymentsJson(j);
         j.append(",\"pro\":").append(proStats.get());
         j.append(",\"grants\":[");
         boolean first = true;
@@ -323,6 +525,7 @@ final class KindeskAdmin {
 
     private void saveInstalls() {
         if (installFile == null || !installsChanged) return;
+        saveUses();
         File tmp = new File(installFile.getPath() + ".tmp");
         try (java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(new FileOutputStream(tmp),
                 StandardCharsets.UTF_8))) {
@@ -468,8 +671,27 @@ final class KindeskAdmin {
                     days = 30;
                 }
                 String msg = granter.grant(f.getOrDefault("email", ""), f.getOrDefault("plan", "free"), days);
-                if (msg.startsWith("Done") || msg.startsWith("Plan removed")) logGrant(f.getOrDefault("email", ""), f.getOrDefault("plan", "free"), days);
+                if (msg.startsWith("Done") || msg.startsWith("Plan removed")) {
+                    logGrant(f.getOrDefault("email", ""), f.getOrDefault("plan", "free"), days);
+                    long amount = 0;
+                    try {
+                        amount = Math.max(0, Math.min(100_000_000L, Math.round(Double.parseDouble(
+                                f.getOrDefault("amount", "0").trim()))));
+                    } catch (NumberFormatException ignored) {
+                        // 0.
+                    }
+                    logPayment(f.getOrDefault("email", ""), f.getOrDefault("plan", "free"), days, amount,
+                            f.getOrDefault("method", amount > 0 ? "UPI" : "Gift"), f.getOrDefault("note", ""));
+                }
                 send(s, 200, "application/json", "{\"message\":\"" + msg.replace("\"", "'") + "\"}", null);
+                return;
+            }
+            if (path.equals("/admin/users")) {
+                if (!ok) {
+                    send(s, 401, "application/json", "{\"error\":\"signed out\"}", null);
+                    return;
+                }
+                send(s, 200, "application/json", usersJson(), null);
                 return;
             }
             if (path.equals("/admin/data")) {
@@ -814,7 +1036,7 @@ final class KindeskAdmin {
             + "</div>"
             + "<div class=\"g k2 sec\">"
             + "<div class=\"card\"><h2>Active apps by plan</h2><div class=\"sm\">Apps opened in the last 30 days</div><table id=\"tp\"></table></div>"
-            + "<div class=\"card\"><h2>Paid customers you added</h2><div class=\"sm\">From Give a plan below. Only you see this list.</div><table id=\"tg\"></table></div></div>"
+            + "<div class=\"card\"><h2>Paid customers you added</h2><div class=\"sm\">From Record a payment below. Only you see this list.</div><table id=\"tg\"></table></div></div>"
             + "<div class=\"g k2 sec\">"
             + "<div class=\"card\"><h2>Last 14 days</h2><div class=\"sm\">Meetings and help sessions started each day</div>"
             + "<div class=\"bars\" id=\"days\"></div></div>"
@@ -832,15 +1054,33 @@ final class KindeskAdmin {
             + "<div class=\"card\"><h2>Meetings running right now</h2><div class=\"sm\">Only sizes and times. Codes, names and"
             + " content are never shown here: they are locked end to end.</div><table id=\"live\"></table></div>"
             + "<div class=\"card\"><h2>Day by day</h2><table id=\"daytab\"></table></div></div>"
-            + "<div class=\"card sec\"><h2>Give a plan</h2><div class=\"sm\">For a customer who paid you directly (school, "
-            + "office, family). They must have a Kindesk account with this email.</div>"
+            + "<div class=\"g k4 sec\">"
+            + "<div class=\"card hi\"><div class=\"lab\">Money this month</div><div class=\"big\" id=\"mo\">–</div><div class=\"sm\" id=\"mo2\"></div></div>"
+            + "<div class=\"card te\"><div class=\"lab\">Money all time</div><div class=\"big\" id=\"mall\">–</div><div class=\"sm\" id=\"mall2\"></div></div>"
+            + "<div class=\"card te\"><div class=\"lab\">Time used (all apps)</div><div class=\"big\" id=\"tu\">–</div><div class=\"sm\" id=\"tu2\"></div></div>"
+            + "<div class=\"card hi\"><div class=\"lab\">Most used tool</div><div class=\"big\" id=\"mu\" style=\"font-size:22px\">–</div><div class=\"sm\" id=\"mu2\"></div></div>"
+            + "</div>"
+            + "<div class=\"card sec\"><h2>Users</h2><div class=\"sm\">Each installed app, newest first. Tap a row to see its plan, time used and tools. Apps show as a short id, not a name; paying customers show their email.</div>"
+            + "<input id=\"uq\" placeholder=\"Search: id, email, plan, brand, version\" style=\"margin:12px 0 8px;width:100%;box-sizing:border-box;padding:10px;border:1px solid #E6E3F2;border-radius:10px\">"
+            + "<div style=\"overflow-x:auto\"><table id=\"ut\"></table></div></div>"
+            + "<div class=\"card sec\"><h2>Transactions</h2><div class=\"sm\">Every payment and plan you recorded. Online payments (Razorpay / Play) will appear here once payments are switched on.</div>"
+            + "<div style=\"overflow-x:auto;margin-top:10px\"><table id=\"tx\"></table></div></div>"
+            + "<div id=\"um\" style=\"display:none;position:fixed;inset:0;background:rgba(20,17,46,.55);z-index:50;align-items:center;justify-content:center;padding:16px\">"
+            + "<div class=\"card\" style=\"max-width:640px;width:100%;max-height:88vh;overflow:auto;position:relative\">"
+            + "<button id=\"umx\" style=\"position:absolute;top:12px;right:12px;border:0;background:#F1EEFB;border-radius:99px;width:32px;height:32px;font-size:16px\">✕</button>"
+            + "<div id=\"umb\"></div></div></div>"
+            + "<div class=\"card sec\"><h2>Record a payment or give a plan</h2><div class=\"sm\">For a customer who paid you directly (school, "
+            + "office, family) or a free gift (amount 0). They must have a Kindesk account with this email. It is saved in Transactions.</div>"
             + "<div style=\"display:flex;flex-wrap:wrap;gap:8px;margin-top:12px\">"
             + "<input id=\"gEmail\" type=\"email\" placeholder=\"Email of their Kindesk account\" style=\"flex:2;min-width:200px;padding:10px;border:1px solid #E6E3F2;border-radius:10px\">"
             + "<select id=\"gPlan\" style=\"flex:1;min-width:120px;padding:10px;border:1px solid #E6E3F2;border-radius:10px\">"
             + "<option value=\"care\">Kindesk Care</option><option value=\"pro\">Kindesk Pro</option>"
             + "<option value=\"institution\">Institution</option><option value=\"free\">Remove plan</option></select>"
             + "<input id=\"gDays\" type=\"number\" value=\"30\" min=\"1\" style=\"width:90px;padding:10px;border:1px solid #E6E3F2;border-radius:10px\">"
-            + "<button id=\"gGo\" style=\"padding:10px 18px;border:0;border-radius:10px;background:#6B2BE0;color:#fff;font-weight:700\">Give plan</button>"
+            + "<input id=\"gAmt\" type=\"number\" min=\"0\" placeholder=\"Amount ₹\" style=\"width:110px;padding:10px;border:1px solid #E6E3F2;border-radius:10px\">"
+            + "<select id=\"gMet\" style=\"width:120px;padding:10px;border:1px solid #E6E3F2;border-radius:10px\"><option>UPI</option><option>Bank transfer</option><option>Cash</option><option>Cheque</option><option>Razorpay</option><option>Gift</option></select>"
+            + "<input id=\"gNote\" placeholder=\"Note (e.g. UPI ref, school name)\" style=\"flex:2;min-width:180px;padding:10px;border:1px solid #E6E3F2;border-radius:10px\">"
+            + "<button id=\"gGo\" style=\"padding:10px 18px;border:0;border-radius:10px;background:#6B2BE0;color:#fff;font-weight:700\">Save</button>"
             + "</div><div class=\"sm\" id=\"gMsg\" style=\"margin-top:8px\"></div></div>"
             + "<div class=\"note\" id=\"note\"></div>"
             + "</main><script>"
@@ -855,7 +1095,7 @@ final class KindeskAdmin {
             + "+(val(x)/m*100)+'%\"></i><b>'+lab(x)+'</b></div>').join('')}"
             + "async function load(){let r;try{r=await fetch('/admin/data',{cache:'no-store'})}catch(e){$('upd').textContent='Offline';return}"
             + "if(r.status==401){location.href='/admin';return}const d=await r.json();"
-            + "$('sub').textContent='Server up for '+ago(d.now-d.startedAt)+' · kindesk.onrender.com';"
+            + "$('sub').textContent='Server up for '+ago(d.now-d.startedAt)+' · kindesk.onrender.com · dashboard v54';"
             + "$('upd').textContent='Live · '+new Date(d.now).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});"
             + "$('on').textContent=fmt(d.live.online);$('on2').textContent='Peak '+fmt(d.totals.peak)+(d.totals.peakAt?' · '+new Date(d.totals.peakAt).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'');"
             + "$('rm').textContent=fmt(d.live.active);$('rm2').textContent=fmt(d.live.inRooms)+' people inside · '+fmt(d.live.rooms-d.live.active)+' waiting for someone';"
@@ -873,7 +1113,7 @@ final class KindeskAdmin {
             + "$('pp').textContent=fmt(paid);$('pp2').textContent=fmt(P.care)+' Care · '+fmt(P.pro)+' Pro · '+fmt(P.institution)+' Institution'+(P.expired?' · '+fmt(P.expired)+' ran out':'');"
             + "$('ps').textContent=fmt(I.signedIn);$('ps2').textContent=fmt(I.mau-I.signedIn)+' use it without an account';"
             + "$('pa').textContent=fmt(P.aiCredits);$('pa2').textContent=P.aiOn?fmt(P.aiUsers)+' apps or accounts used AI':'AI is off (no Sarvam key)';"
-            + "tab('tp',I.plans.map(r=>[pn[r[0]]||r[0],r[1]]));"
+            + "tab('tp',I.plans.map(r=>[pn[r[0]]||r[0],r[1]]));money(d);"
             + "$('tg').innerHTML=d.grants.length?'<tr><th>Email</th><th>Plan</th><th class=n>Until</th></tr>'+d.grants.map(g=>'<tr><td>'+esc(g.email)+'</td><td>'+esc(pn[g.plan]||g.plan)"
             + "+'</td><td class=n'+(g.active?'':' style=\"color:#e5484d\"')+'>'+new Date(g.until).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+(g.active?'':' (ended)')+'</td></tr>').join(''):'<div class=empty>No paid customers added yet.</div>';"
             + "bars($('days'),d.days,x=>x.meetings,x=>x.d.slice(8));"
@@ -906,8 +1146,45 @@ final class KindeskAdmin {
             + "return '<span class=chip>'+esc(rel.tag_name)+' · '+fmt(c)+'</span>'}).join('')}"
             + "catch(e){$('dl').textContent='–';$('dl2').textContent='GitHub not reachable right now'}}"
             + "document.getElementById('gGo').onclick=async()=>{const b=new URLSearchParams({email:$('gEmail').value,"
-            + "plan:$('gPlan').value,days:$('gDays').value});try{const r=await fetch('/admin/grant',{method:'POST',body:b});"
-            + "const j=await r.json();$('gMsg').textContent=j.message||j.error||'';}catch(e){$('gMsg').textContent='Failed';}};"
-            + "load();gh();setInterval(load,10000);setInterval(gh,300000);"
+            + "plan:$('gPlan').value,days:$('gDays').value,amount:$('gAmt').value||'0',method:$('gMet').value,note:$('gNote').value});try{const r=await fetch('/admin/grant',{method:'POST',body:b});"
+            + "const j=await r.json();$('gMsg').textContent=j.message||j.error||'';load();users();}catch(e){$('gMsg').textContent='Failed';}};"
+            + "const FN={'m.meeting':'Meetings (min)','m.help':'Remote help (min)','m.fleet':'Fleet (min)','f.meeting_hosted':'Meetings hosted',"
+            + "'f.fleet_started':'Fleets started','f.gave_help':'Gave help','f.got_help':'Got help','f.share_screen':'Shared screen','f.chat':'Chat messages',"
+            + "'f.draw':'Draw on screen','f.file_sent':'Files sent','f.quiz':'Class quizzes','f.teach_mode':'Teach mode','f.ai_minutes':'AI minutes',"
+            + "'f.translate':'Live translation','f.ai_ask':'Ask AI','f.doc_reader':'Document reader','f.tasks':'Task tracker','f.meeting_pack':'Meeting pack',"
+            + "'f.guide_saved':'Guides saved','f.phone_doctor':'Phone Doctor','f.recipe_run':'Recipes run'};"
+            + "const PN={free:'Free',care:'Kindesk Care',pro:'Kindesk Pro',institution:'Institution'};"
+            + "const hm=m=>m>=60?Math.floor(m/60)+' h '+(m%60)+' min':m+' min';"
+            + "const dt=t=>new Date(t).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});"
+            + "let U=[];function drawUsers(){const q=($('uq').value||'').toLowerCase();"
+            + "const l=U.filter(u=>!q||[u.id,u.email||'',u.plan,PN[u.plan]||'',u.brand,u.version,u.platform].join(' ').toLowerCase().includes(q));"
+            + "$('ut').innerHTML=l.length?'<tr><th>App</th><th>Plan</th><th>Phone</th><th class=n>Time used</th><th class=n>Opens</th><th class=n>Last seen</th></tr>'"
+            + "+l.map((u,i)=>'<tr style=\"cursor:pointer\" data-i=\"'+U.indexOf(u)+'\"><td><b>'+esc(u.email||u.id)+'</b>'+(u.signed?'':' <span class=sm>guest</span>')+'</td><td>'"
+            + "+(u.plan=='free'?'Free':'<span class=chip>'+esc(PN[u.plan]||u.plan)+'</span>')+'</td><td>'+esc(u.platform=='windows'?'Windows PC':(u.brand||'Android'))+'</td><td class=n>'"
+            + "+hm(u.minutes)+'</td><td class=n>'+fmt(u.opens)+'</td><td class=n>'+dt(u.last)+'</td></tr>').join('')"
+            + ":'<div class=empty>'+(U.length?'No match.':'No apps have reported yet. Apps on version 1.0.54 or newer show here after they are opened.')+'</div>';"
+            + "$('ut').querySelectorAll('tr[data-i]').forEach(r=>r.onclick=()=>showUser(U[+r.dataset.i]))}"
+            + "function showUser(u){const c=Object.keys(u.counts).filter(k=>k.startsWith('f.')).sort((a,b)=>u.counts[b]-u.counts[a]);"
+            + "const mx=Math.max(1,...u.days);"
+            + "$('umb').innerHTML='<h2 style=\"margin-top:0\">'+esc(u.email||('App '+u.id))+'</h2><div class=sm>'+(u.signed?'Signed in':'Uses Kindesk without an account')+' · '+esc(u.platform=='windows'?'Windows':'Android')+'</div>'"
+            + "+'<table style=\"margin-top:12px\"><tr><td>Plan</td><td class=n><b>'+esc(PN[u.plan]||u.plan)+'</b></td></tr><tr><td>Phone / PC</td><td class=n>'+esc((u.brand||'')+' · '+(u.platform=='windows'?'':'Android ')+(u.os||''))+'</td></tr>'"
+            + "+'<tr><td>App version</td><td class=n>'+esc(u.version||'–')+'</td></tr><tr><td>Language</td><td class=n>'+esc(({mr:'Marathi',hi:'Hindi',en:'English'})[u.lang]||u.lang||'–')+'</td></tr>'"
+            + "+'<tr><td>First opened</td><td class=n>'+dt(u.first)+'</td></tr><tr><td>Last opened</td><td class=n>'+dt(u.last)+'</td></tr>'"
+            + "+'<tr><td>Times opened</td><td class=n>'+fmt(u.opens)+'</td></tr><tr><td><b>Total time used</b></td><td class=n><b>'+hm(u.minutes)+'</b></td></tr>'"
+            + "+['m.meeting','m.help','m.fleet'].map(k=>'<tr><td>&nbsp;&nbsp;'+FN[k].replace(' (min)','')+'</td><td class=n>'+hm(u.counts[k]||0)+'</td></tr>').join('')+'</table>'"
+            + "+'<h2 style=\"margin-top:18px\">Time per day, last 14 days</h2><div class=\"bars\" style=\"height:120px\">'+u.days.map((m,i)=>'<div class=\"bar\"><s>'+(m||'')+'</s><i style=\"height:'+(m/mx*100)+'%\"></i><b>'+(14-i==1?'today':'')+'</b></div>').join('')+'</div>'"
+            + "+'<h2 style=\"margin-top:18px\">Tools used</h2>'+(c.length?'<table>'+c.map(k=>'<tr><td>'+esc(FN[k]||k)+'</td><td class=n><b>'+fmt(u.counts[k])+'</b></td></tr>').join('')+'</table>':'<div class=empty>No tools used yet.</div>')"
+            + "+'<div class=sm style=\"margin-top:12px\">Only numbers. Kindesk never stores who they met, codes, screens, voices or messages.</div>';$('um').style.display='flex'}"
+            + "$('umx').onclick=()=>$('um').style.display='none';$('um').onclick=e=>{if(e.target.id=='um')$('um').style.display='none'};$('uq').oninput=drawUsers;"
+            + "async function users(){try{const r=await fetch('/admin/users',{cache:'no-store'});if(!r.ok)return;U=await r.json();"
+            + "let tot=0;const sum={};U.forEach(u=>{tot+=u.minutes;Object.keys(u.counts).forEach(k=>{if(k.startsWith('f.'))sum[k]=(sum[k]||0)+u.counts[k]})});"
+            + "$('tu').textContent=hm(tot);$('tu2').textContent='across '+fmt(U.length)+' apps';const top=Object.keys(sum).sort((a,b)=>sum[b]-sum[a]);"
+            + "$('mu').textContent=top.length?(FN[top[0]]||top[0]):'–';$('mu2').textContent=top.slice(0,3).map(k=>(FN[k]||k)+' '+fmt(sum[k])).join(' · ');drawUsers()}catch(e){}}"
+            + "function money(d){const M=d.money;if(!M)return;const r=n=>'₹'+fmt(n);$('mo').textContent=r(M.month);$('mo2').textContent=fmt(M.monthCount)+' payments this month';"
+            + "$('mall').textContent=r(M.all);$('mall2').textContent=fmt(M.count)+' records';"
+            + "$('tx').innerHTML=M.list.length?'<tr><th>Date</th><th>Customer</th><th>Plan</th><th class=n>Days</th><th class=n>Amount</th><th>Method</th><th>Note</th></tr>'"
+            + "+M.list.map(p=>'<tr><td>'+dt(p.at)+'</td><td>'+esc(p.email)+'</td><td>'+esc(PN[p.plan]||(p.plan=='free'?'Removed':p.plan))+'</td><td class=n>'+fmt(p.days)"
+            + "+'</td><td class=n><b>'+(p.amount?r(p.amount):'–')+'</b></td><td>'+esc(p.method)+'</td><td>'+esc(p.note)+'</td></tr>').join(''):'<div class=empty>No transactions yet. Record one below.</div>'}"
+            + "load();gh();users();setInterval(load,10000);setInterval(users,30000);setInterval(gh,300000);"
             + "</script></body></html>";
 }

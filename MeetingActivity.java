@@ -2965,6 +2965,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     }
 
     void saveGuide(String name, java.util.List<Bitmap> shots) {
+        Usage.count(this, "guide_saved");
         java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
         String safe = name.replaceAll("[^A-Za-z0-9 _-]", "").trim();
         if (safe.isEmpty()) safe = "Kindesk guide";
@@ -3082,6 +3083,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     /** One look at the other phone's health, each problem with a one-tap fix. */
     private void showDoctor(MeetingSession s, int id, String report) {
+        Usage.count(this, "phone_doctor");
         java.util.Map<String, String> v = new java.util.HashMap<>();
         for (String kv : report.split(";")) {
             int eq = kv.indexOf('=');

@@ -1318,6 +1318,9 @@ public class MainActivity extends Activity {
                             .setCancelable(false)
                             .show();
                 }));
+        pr.addView(switchRow(Lang.t("Help improve Kindesk"),
+                Lang.t("Sends only numbers: minutes used and which tools were used. Never names, codes, screens or messages."),
+                Usage.sharing(this), on -> Usage.setSharing(this, on)));
         pr.addView(profileRow(Lang.t("App permissions (remote help, mic, camera)"), v -> showReady()));
         pr.addView(profileRow(Lang.t("Kindesk Tools"), v -> showTools()));
         pr.addView(profileRow(Lang.t("Kindesk Plans") + ": " + Lang.t(Plans.planName(Plans.plan(this))), v -> showPlans()));

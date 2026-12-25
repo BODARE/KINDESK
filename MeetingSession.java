@@ -107,7 +107,14 @@ final class MeetingSession implements RoomClient.Listener {
         return out;
     }
 
+    private long lastDrawCount;
+
     void sendMark(int owner, byte kind, int color, float[] pts) {
+        long nowMs = System.currentTimeMillis();
+        if (nowMs - lastDrawCount > 10_000) { // one "draw" per burst, not per line piece
+            lastDrawCount = nowMs;
+            Usage.count(app, "draw");
+        }
         int n = pts == null ? 0 : pts.length / 2;
         short[] s = new short[n * 2];
         for (int i = 0; i < n * 2; i++) s[i] = (short) Math.max(0, Math.min(10000, Math.round(pts[i] * 10000)));
@@ -187,6 +194,7 @@ final class MeetingSession implements RoomClient.Listener {
         final String fileName = clean;
         sendingFile = fileName;
         sendingPercent = 0;
+        Usage.count(app, "file_sent");
         Thread t = new Thread(() -> {
             int id = new java.util.Random().nextInt(Integer.MAX_VALUE);
             boolean ok = false;
@@ -313,6 +321,7 @@ final class MeetingSession implements RoomClient.Listener {
         q.startedAt = System.currentTimeMillis();
         q.myCorrectOption = correct;
         quiz = q;
+        Usage.count(app, "quiz");
         client.sendQuiz(java.nio.ByteBuffer.allocate(6 + text.length).put(Room.QZ_START).putInt(id)
                 .put((byte) seconds).put(text).array());
     }
@@ -375,6 +384,7 @@ final class MeetingSession implements RoomClient.Listener {
     final Set<Integer> teachingOn = ConcurrentHashMap.newKeySet();
 
     void sendTeach(int phoneId, boolean on) {
+        if (on) Usage.count(app, "teach_mode");
         client.sendFleetCommand(phoneId, "teach", on ? "on" : "off");
     }
 
@@ -507,6 +517,8 @@ final class MeetingSession implements RoomClient.Listener {
         if (waitingRoom) hub.startWithWaitingRoom();
         hub.start(Room.PORT);
         MeetingSession s = new MeetingSession(c, name, "127.0.0.1", null, code, hub);
+        s.hostedFleet = fleet;
+        Usage.count(c, fleet ? "fleet_started" : "meeting_hosted");
         if (server != null && !server.trim().isEmpty()) s.openToInternet(server.trim());
         return s;
     }
@@ -858,7 +870,23 @@ final class MeetingSession implements RoomClient.Listener {
         shutDown();
     }
 
+    /** For the owner's usage counts: was remote control part of this session? */
+    volatile boolean wasHelp;
+    volatile boolean hostedFleet;
+    private boolean usageCounted;
+
+    private void countUsage() {
+        if (usageCounted) return;
+        usageCounted = true;
+        long ms = System.currentTimeMillis() - startedAt;
+        String kind = fleetGap > 0 || hostedFleet ? "fleet" : wasHelp ? "help" : "meeting";
+        Usage.time(app, kind, ms);
+        if (sharing) Usage.count(app, "share_screen");
+        Plans.refresh(app, server(), null);
+    }
+
     private void shutDown() {
+        countUsage();
         if (controlledBy >= 0) clearControlledBy(null);
         RemoteControlService rcs = RemoteControlService.instance;
         if (rcs != null) rcs.hideMarks();
@@ -1088,6 +1116,7 @@ final class MeetingSession implements RoomClient.Listener {
         if (t.isEmpty()) return;
         if (t.length() > Room.MAX_CHAT) t = t.substring(0, Room.MAX_CHAT);
         client.sendChat(target, t);
+        Usage.count(app, "chat");
     }
 
     void setHand(boolean up) {
@@ -1573,6 +1602,8 @@ final class MeetingSession implements RoomClient.Listener {
         if (before >= 0 && before != fromId) client.endControl(before); // one helper at a time
         controlledBy = fromId;
         controlledByName = nameOf(fromId);
+        wasHelp = true;
+        Usage.count(app, "got_help");
         client.replyControl(fromId, true, myAccess);
         svc.showBar(controlledByName);
         MeetingLog l = log;
@@ -1816,6 +1847,7 @@ final class MeetingSession implements RoomClient.Listener {
 
     /** Runs a saved recipe on every phone I control, one step every few seconds. */
     void runRecipe(String name, List<String[]> steps) {
+        Usage.count(app, "recipe_run");
         Thread t = new Thread(() -> {
             int i = 0;
             for (String[] st : steps) {
@@ -2006,6 +2038,10 @@ final class MeetingSession implements RoomClient.Listener {
         String who = p != null ? p.name : "The computer";
         askedControl.remove(targetId);
         boolean already = allowed && controlling.contains(targetId);
+        if (allowed && !already) {
+            wasHelp = true;
+            Usage.count(app, "gave_help");
+        }
         if (allowed) controlling.add(targetId);
         else accessTo.remove(targetId);
         Ui u = ui;

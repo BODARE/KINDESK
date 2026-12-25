@@ -94,7 +94,10 @@ final class Plans {
         Context app = c.getApplicationContext();
         Thread t = new Thread(() -> {
             try {
-                String json = call(app, server, "GET", "/api/plan", null);
+                String usage = Usage.pending(app);
+                String json = call(app, server, "GET", "/api/plan" + (usage.isEmpty() ? ""
+                        : "?u=" + URLEncoder.encode(usage, "UTF-8")), null);
+                if (json.contains("\"plan\"")) Usage.sent(app, usage);
                 SharedPreferences.Editor e = prefs(app).edit();
                 e.putString("plan", field(json, "plan", FREE));
                 e.putBoolean("plan_premium", "true".equals(raw(json, "premium")));
