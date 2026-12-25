@@ -35,6 +35,18 @@ final class Plans {
         return id;
     }
 
+    /** For the owner's install counts: platform, app version, Android version, phone brand, app language. */
+    static String appInfo(Context c) {
+        String v = "";
+        try {
+            v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+            // Unknown.
+        }
+        return "android|" + v + "|" + android.os.Build.VERSION.RELEASE + "|" + android.os.Build.MANUFACTURER + "|"
+                + Lang.current();
+    }
+
     static String plan(Context c) {
         return prefs(c).getString("plan", FREE);
     }
@@ -151,6 +163,7 @@ final class Plans {
             h.setReadTimeout(120_000);
             h.setRequestMethod(method);
             h.setRequestProperty("X-Device", device(c));
+            h.setRequestProperty("X-App", appInfo(c));
             Account acc = Account.load(c.getFilesDir());
             if (acc != null && acc.token() != null) h.setRequestProperty("Authorization", "Bearer " + acc.token());
             if (form != null) {

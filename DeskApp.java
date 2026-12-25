@@ -55,6 +55,39 @@ public final class DeskApp {
     private DeskApp() {
     }
 
+    /**
+     * Tells the server this Windows app was opened, for the owner's install counts: a random id kept on this
+     * computer, the app version and the Windows version. No name, email or files.
+     */
+    static void countInstall(String server) {
+        Thread t = new Thread(() -> {
+            try {
+                Preferences p = Preferences.userNodeForPackage(DeskApp.class);
+                String id = p.get("device_id", "");
+                if (id.isEmpty()) {
+                    id = java.util.UUID.randomUUID().toString();
+                    p.put("device_id", id);
+                }
+                java.net.URI u = java.net.URI.create(WebSocket.normalizeUrl(server.trim()));
+                String scheme = "wss".equalsIgnoreCase(u.getScheme()) ? "https" : "http";
+                String port = u.getPort() > 0 ? ":" + u.getPort() : "";
+                java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(
+                        scheme + "://" + u.getHost() + port + "/api/plan").openConnection();
+                h.setConnectTimeout(30_000);
+                h.setReadTimeout(90_000);
+                h.setRequestProperty("X-Device", id);
+                h.setRequestProperty("X-App", "windows|" + System.getProperty("jpackage.app-version", "dev") + "|"
+                        + System.getProperty("os.name", "") + " " + System.getProperty("os.version", "") + "|PC|en");
+                h.getResponseCode();
+                h.disconnect();
+            } catch (Exception ignored) {
+                // No internet: counted next time.
+            }
+        }, "kindesk-count");
+        t.setDaemon(true);
+        t.start();
+    }
+
     /** The Kindesk server: the built-in one, unless changed in Settings or by an invite link. */
     static String savedServer() {
         try {
@@ -151,6 +184,7 @@ public final class DeskApp {
                 startJoin(null, fName, fHost, fCode, fShare, fServer);
             } else {
                 RelayLink.warmUp(savedServer());
+                countInstall(savedServer());
                 new DeskHome(fName).setVisible(true);
             }
         });
