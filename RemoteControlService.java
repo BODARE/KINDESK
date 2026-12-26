@@ -73,6 +73,9 @@ public class RemoteControlService extends AccessibilityService {
     protected void onServiceConnected() {
         instance = this;
         Lang.init(this);
+        // Switched back on in the middle of being helped: show the red Stop bar again.
+        MeetingSession s = MeetingSession.current;
+        if (s != null && s.controlledBy >= 0 && s.controlledByName != null) main.post(() -> showBar(s.controlledByName));
     }
 
     @Override
@@ -282,15 +285,17 @@ public class RemoteControlService extends AccessibilityService {
                             fs.reportFleetState("", "", "tap:" + labelAt((int) firstX, (int) firstY));
                         }
                         // A tap is short; holding still is a long press; anything else is a swipe or drag.
-                        long duration = still ? (took > 450 ? 700 : 60) : Math.max(80, Math.min(took, 1500));
-                        play(stroke, duration);
+                        if (still && took <= 450) {
+                            tap(firstX, firstY); // a tap: with a fallback for phones that drop short gestures
+                        } else {
+                            long duration = still ? 700 : Math.max(80, Math.min(took, 1500));
+                            play(stroke, duration);
+                        }
                         stroke = null;
                     }
                     break;
                 case Room.IN_CLICK: {
-                    Path p = new Path();
-                    p.moveTo(x, y);
-                    play(p, 60);
+                    tap(x, y);
                     break;
                 }
                 case Room.IN_WHEEL: {
@@ -739,6 +744,51 @@ public class RemoteControlService extends AccessibilityService {
             play(stroke, Math.max(80, Math.min(took, 1500)));
             stroke = null;
         }
+    }
+
+    /**
+     * A tap. 100 ms (some Vivo and Oppo phones ignore shorter taps). If this phone refuses or cancels the gesture,
+     * press the button under that point directly instead.
+     */
+    private void tap(float x, float y) {
+        Path p = new Path();
+        p.moveTo(x, y);
+        try {
+            GestureDescription g = new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(p, 0, 100)).build();
+            boolean sent = dispatchGesture(g, new GestureResultCallback() {
+                @Override
+                public void onCancelled(GestureDescription d) {
+                    clickAt(x, y);
+                }
+            }, main);
+            if (!sent) clickAt(x, y);
+        } catch (RuntimeException e) {
+            clickAt(x, y);
+        }
+    }
+
+    /** Presses the smallest clickable thing under (x, y), the way a screen reader would. */
+    private void clickAt(float x, float y) {
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            AccessibilityNodeInfo hit = root == null ? null : deepestClickable(root, (int) x, (int) y, 0);
+            if (hit != null) hit.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        } catch (RuntimeException ignored) {
+            // Nothing to press there.
+        }
+    }
+
+    private static AccessibilityNodeInfo deepestClickable(AccessibilityNodeInfo n, int x, int y, int depth) {
+        if (n == null || depth > 30) return null;
+        android.graphics.Rect r = new android.graphics.Rect();
+        n.getBoundsInScreen(r);
+        if (!r.contains(x, y)) return null;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = deepestClickable(n.getChild(i), x, y, depth + 1);
+            if (c != null) return c;
+        }
+        return n.isClickable() && n.isEnabled() ? n : null;
     }
 
     private void play(Path path, long duration) {

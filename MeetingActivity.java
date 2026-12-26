@@ -654,7 +654,18 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         runOnUiThread(() -> {
             if (setupDialog != null && setupDialog.isShowing()) return;
             boolean restricted = restrictedSettingsLikely();
-            String steps = restricted
+            boolean stopped = RemoteControlService.isOn(this) && RemoteControlService.instance == null;
+            String brand = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT);
+            boolean strictBrand = brand.contains("oppo") || brand.contains("vivo") || brand.contains("realme")
+                    || brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco")
+                    || brand.contains("oneplus") || brand.contains("iqoo");
+            String steps = stopped
+                    ? Lang.t("Remote help is switched on, but this phone stopped it in the background (common on Oppo, "
+                    + "Vivo, Realme and Xiaomi).\n\nFIX \u2013 Tap Open settings \u2192 Installed apps \u2192 Kindesk "
+                    + "remote help \u2192 switch it OFF, then ON again \u2192 Allow. Then come back to Kindesk.\n\n"
+                    + "So it doesn't stop again: tap Battery settings below \u2192 Battery \u2192 Allow background "
+                    + "activity / No restrictions, and turn on Auto-start (or Auto-launch) for Kindesk.")
+                    : restricted
                     ? Lang.t("Android needs one switch so a helper can tap and type for you. Because Kindesk was installed "
                     + "from a file (not the Play Store), Android first asks you to allow it:\n\n"
                     + "STEP 1 \u2013 Tap Allow restricted setting below. On the Kindesk page tap \u22EE (top right) \u2192 "
@@ -684,7 +695,20 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                         if (s != null && s.pendingControlFrom >= 0) s.refuseControl(s.pendingControlFrom);
                     })
                     .setCancelable(false);
-            if (restricted) {
+            if (stopped || (strictBrand && !restricted)) {
+                b.setNeutralButton(Lang.t("Battery settings"), (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException ignored) {
+                        // No app page.
+                    }
+                    root.postDelayed(() -> {
+                        MeetingSession s = MeetingSession.current;
+                        if (s != null && RemoteControlService.instance == null) needControlSetup(name);
+                    }, 1500);
+                });
+            } else if (restricted) {
                 b.setNeutralButton(Lang.t("Allow restricted setting"), (d, w) -> {
                     try {
                         startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -2801,6 +2825,13 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         } else if (st == Room.CS_NO_SHARE) {
             t = Lang.t("{name} did not start sharing", p.name);
             sub = Lang.t("Ask again and tell them to tap Start now.");
+        } else if (st == Room.CS_STOPPED) {
+            t = Lang.t("Taps are not reaching {name}'s phone", p.name);
+            sub = Lang.t("Their phone stopped Kindesk remote help. They see the fix now: switch it OFF and ON again in "
+                    + "Settings, and allow Kindesk in Battery settings.");
+        } else if (st == Room.CS_PRIVATE) {
+            t = Lang.t("Private screen on {name}'s phone", p.name);
+            sub = Lang.t("A banking, UPI or password screen is open, so taps are paused. They can go back.");
         } else if (st == Room.CS_AWAY) {
             t = Lang.t("Waiting for {name} to open Kindesk", p.name);
             sub = Lang.t("A notification on their phone asks them to open it.");
@@ -3381,8 +3412,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             what = (s.smartMirror ? Lang.t("Smart") : Lang.t("Exact spot")) + " · " + Lang.t("Same tap on all phones");
         }
         remoteStatus.setText((in ? "\u25CF " : "") + p.name + " · " + what);
-        if (remoteWait != null) remoteWait.setVisibility(in ? View.GONE : View.VISIBLE);
-        if (!in) waitText(s, p);
+        Byte cs = s.controlState.get(p.id);
+        boolean blocked = in && cs != null && (cs == Room.CS_STOPPED || cs == Room.CS_PRIVATE);
+        if (remoteWait != null) remoteWait.setVisibility(in && !blocked ? View.GONE : View.VISIBLE);
+        if (!in || blocked) waitText(s, p);
     }
 
     private void askTypeText(int targetId) {
