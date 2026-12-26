@@ -1509,7 +1509,19 @@ final class MeetingSession implements RoomClient.Listener {
         // One clear flow: the request waits here (never an automatic "no") while this phone gets ready,
         // and the helper is told each step.
         pendingControlFrom = fromId;
+        reported.clear();
+        workedReported = false;
+        report("c_ask");
         askPending();
+    }
+
+    // Problem reports: one count per step and request (only when "Help improve Kindesk" is on). With the phone's
+    // brand and model, these show the owner which phones fail and why. Nothing about people or screens is sent.
+    private final java.util.Set<String> reported = new java.util.HashSet<>();
+    private boolean workedReported;
+
+    private void report(String key) {
+        if (reported.add(key)) Usage.count(app, key);
     }
 
     /** Shows the next step for the waiting request: switch on remote help, or the Allow window. */
@@ -1520,12 +1532,15 @@ final class MeetingSession implements RoomClient.Listener {
         Ui u = ui;
         if (!RemoteControlService.isOn(app) || RemoteControlService.instance == null) {
             client.sendControlStatus(fromId, Room.CS_SETUP);
+            report(RemoteControlService.isOn(app) ? "c_stopped" : "c_setup");
             bringToFront();
             if (u != null) u.needControlSetup(name);
             else notifyOwner(Lang.t("{name} wants to help. Open Kindesk and switch on remote help.", name));
             return;
         }
-        client.sendControlStatus(fromId, onPhoneCall(app) ? Room.CS_CALL : u == null ? Room.CS_AWAY : Room.CS_CHOOSING);
+        boolean call = onPhoneCall(app);
+        if (call) report("c_call");
+        client.sendControlStatus(fromId, call ? Room.CS_CALL : u == null ? Room.CS_AWAY : Room.CS_CHOOSING);
         bringToFront();
         if (u == null) {
             notifyOwner(Lang.t("{name} asks to control this phone. Open Kindesk to allow or refuse.", name));
@@ -1545,6 +1560,7 @@ final class MeetingSession implements RoomClient.Listener {
     /** Tells the helper what is happening here (Room.CS_). */
     void controlStatus(int helperId, byte state) {
         if (helperId >= 0) client.sendControlStatus(helperId, state);
+        if (state == Room.CS_NO_SHARE) report("c_noshare");
     }
 
     /** Helper's side: where each phone I asked is up to (Room.CS_). */
@@ -1670,7 +1686,10 @@ final class MeetingSession implements RoomClient.Listener {
     }
 
     void refuseControl(int fromId) {
-        if (pendingControlFrom == fromId) pendingControlFrom = -1;
+        if (pendingControlFrom == fromId) {
+            pendingControlFrom = -1;
+            report("c_refused");
+        }
         if (fromId >= 0) client.sendControlStatus(fromId, Room.CS_REFUSED);
         client.replyControl(fromId, false);
         MeetingLog l = log;
@@ -2132,12 +2151,22 @@ final class MeetingSession implements RoomClient.Listener {
         if (teaching && (input.action == Room.IN_DOWN || input.action == Room.IN_CLICK)) teachStep(input);
         RemoteControlService svc = RemoteControlService.instance;
         if (svc != null) svc.input(input);
+        if (svc != null && !workedReported && !RemoteControlService.privateScreen
+                && (input.action == Room.IN_UP || input.action == Room.IN_CLICK)) {
+            workedReported = true; // a tap or swipe reached Android on this phone
+            Usage.count(app, "c_worked");
+        }
         // Tell the helper when taps can't work, instead of letting them tap on a phone that ignores them.
         byte now = svc == null ? Room.CS_STOPPED : RemoteControlService.privateScreen ? Room.CS_PRIVATE : Room.CS_OK;
         long t = System.currentTimeMillis();
         if (now != lastTapState || (now != Room.CS_OK && t - lastTapStateAt > 4000)) {
             if (now != Room.CS_OK || lastTapState != Room.CS_OK) client.sendControlStatus(fromId, now);
             boolean newlyStopped = now == Room.CS_STOPPED && lastTapState != Room.CS_STOPPED;
+            if (newlyStopped) {
+                report("c_stopped_mid");
+                if (!PhoneCheck.batteryFree(app)) report("c_stop_battery");
+            }
+            if (now == Room.CS_PRIVATE) report("c_private");
             lastTapState = now;
             lastTapStateAt = t;
             if (newlyStopped) { // once, so it doesn't pull them out of Settings while they fix it

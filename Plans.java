@@ -44,7 +44,7 @@ final class Plans {
             // Unknown.
         }
         return "android|" + v + "|" + android.os.Build.VERSION.RELEASE + "|" + android.os.Build.MANUFACTURER + "|"
-                + Lang.current();
+                + Lang.current() + "|" + android.os.Build.MODEL;
     }
 
     static String plan(Context c) {

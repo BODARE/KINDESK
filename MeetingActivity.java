@@ -655,10 +655,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             if (setupDialog != null && setupDialog.isShowing()) return;
             boolean restricted = restrictedSettingsLikely();
             boolean stopped = RemoteControlService.isOn(this) && RemoteControlService.instance == null;
-            String brand = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT);
-            boolean strictBrand = brand.contains("oppo") || brand.contains("vivo") || brand.contains("realme")
-                    || brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco")
-                    || brand.contains("oneplus") || brand.contains("iqoo");
+            boolean strictBrand = PhoneCheck.strictBrand();
             String steps = stopped
                     ? Lang.t("Remote help is switched on, but this phone stopped it in the background (common on Oppo, "
                     + "Vivo, Realme and Xiaomi).\n\nFIX \u2013 Tap Open settings \u2192 Installed apps \u2192 Kindesk "
@@ -697,12 +694,15 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                     .setCancelable(false);
             if (stopped || (strictBrand && !restricted)) {
                 b.setNeutralButton(Lang.t("Battery settings"), (d, w) -> {
-                    try {
-                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.parse("package:" + getPackageName())));
-                    } catch (RuntimeException ignored) {
-                        // No app page.
+                    // Brand page first (Auto-start on Oppo / Vivo / Xiaomi ...), else the app's Battery page.
+                    if (PhoneCheck.strictBrand() && !PhoneCheck.autoStartChecked(this)) {
+                        PhoneCheck.markAutoStartChecked(this);
+                        PhoneCheck.openAutoStart(this);
+                    } else {
+                        PhoneCheck.openBattery(this);
                     }
+                    Toast.makeText(this, Lang.t(PhoneCheck.batterySteps()) + "  " + Lang.t(PhoneCheck.autoStartSteps()),
+                            Toast.LENGTH_LONG).show();
                     root.postDelayed(() -> {
                         MeetingSession s = MeetingSession.current;
                         if (s != null && RemoteControlService.instance == null) needControlSetup(name);

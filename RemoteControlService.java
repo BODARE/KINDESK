@@ -734,6 +734,7 @@ public class RemoteControlService extends AccessibilityService {
     }
 
     private void liveFail() {
+        if (!liveFailed) Usage.count(this, "c_gcancel");
         // Fall back for the rest of this session: the swipe is played when the finger lifts, as before.
         liveBroken = true;
         liveFailed = true;
@@ -773,7 +774,7 @@ public class RemoteControlService extends AccessibilityService {
         try {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             AccessibilityNodeInfo hit = root == null ? null : deepestClickable(root, (int) x, (int) y, 0);
-            if (hit != null) hit.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            if (hit != null && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) Usage.count(this, "c_tapfix");
         } catch (RuntimeException ignored) {
             // Nothing to press there.
         }
