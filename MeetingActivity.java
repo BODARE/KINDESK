@@ -565,6 +565,35 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             afterSetup = null;
             startGetHelp(a[0], a[1], a[2]);
         }
+        resumeWaitingHelper(0);
+    }
+
+    /** Back from Settings with remote help switched on: show the Allow window by itself (the service may take a moment). */
+    private void resumeWaitingHelper(int tries) {
+        MeetingSession s = MeetingSession.current;
+        if (s == null || s.pendingControlFrom < 0 || allowOpen) return;
+        if (RemoteControlService.isOn(this) && RemoteControlService.instance != null) {
+            if (setupDialog != null && setupDialog.isShowing()) setupDialog.dismiss();
+            s.resumePending();
+        } else if (RemoteControlService.isOn(this) && tries < 10) {
+            root.postDelayed(() -> resumeWaitingHelper(tries + 1), 300);
+        }
+    }
+
+    private boolean allowOpen;
+    private AlertDialog setupDialog;
+
+    /** Installed from an APK file (not the Play Store): Android 13+ blocks the remote help switch until allowed. */
+    private boolean restrictedSettingsLikely() {
+        if (Build.VERSION.SDK_INT < 33) return false;
+        try {
+            String from = Build.VERSION.SDK_INT >= 30
+                    ? getPackageManager().getInstallSourceInfo(getPackageName()).getInstallingPackageName()
+                    : getPackageManager().getInstallerPackageName(getPackageName());
+            return !"com.android.vending".equals(from);
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     /** Starts sharing this phone with a helper. The helper can control it only after Allow. */
@@ -622,22 +651,58 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     @Override
     public void needControlSetup(String name) {
-        runOnUiThread(() -> new AlertDialog.Builder(this)
-                .setTitle(Lang.t("Switch on remote help (one time)"))
-                .setMessage((name != null ? Lang.t("{name} wants to help by controlling this phone.", name) + "\n\n" : "")
-                        + Lang.t("Android needs one switch so a helper can tap and type for you:\n\n1. Tap Open settings.\n"
-                        + "2. Tap Installed apps (or Downloaded apps).\n3. Tap Kindesk remote help and switch it on.\n"
-                        + "4. Come back to Kindesk.\n\nYour helper can still only control the phone after you tap Allow each "
-                        + "time, and banking, UPI and password screens stay hidden from them."))
-                .setPositiveButton(Lang.t("Open settings"), (d, w) -> {
+        runOnUiThread(() -> {
+            if (setupDialog != null && setupDialog.isShowing()) return;
+            boolean restricted = restrictedSettingsLikely();
+            String steps = restricted
+                    ? Lang.t("Android needs one switch so a helper can tap and type for you. Because Kindesk was installed "
+                    + "from a file (not the Play Store), Android first asks you to allow it:\n\n"
+                    + "STEP 1 \u2013 Tap Allow restricted setting below. On the Kindesk page tap \u22EE (top right) \u2192 "
+                    + "Allow restricted settings \u2192 confirm.\n\n"
+                    + "STEP 2 \u2013 Tap Open settings below \u2192 Installed apps \u2192 Kindesk remote help \u2192 "
+                    + "switch it on \u2192 Allow.\n\nSTEP 3 \u2013 Come back to Kindesk. The Allow window opens by itself.\n\n"
+                    + "After a Kindesk update Android may switch it off again: then do Step 2 again.")
+                    : Lang.t("Android needs one switch so a helper can tap and type for you:\n\n"
+                    + "1. Tap Open settings.\n2. Tap Installed apps (or Downloaded apps).\n"
+                    + "3. Tap Kindesk remote help, switch it on and tap Allow.\n"
+                    + "4. Come back to Kindesk. The Allow window opens by itself.");
+            AlertDialog.Builder b = new AlertDialog.Builder(this)
+                    .setTitle(Lang.t("Switch on remote help"))
+                    .setMessage((name != null ? Lang.t("{name} wants to help by controlling this phone.", name) + "\n\n" : "")
+                            + steps + "\n\n" + Lang.t("You still tap Allow each time, and banking, UPI and password screens "
+                            + "stay hidden."))
+                    .setPositiveButton(Lang.t("Open settings"), (d, w) -> {
+                        try {
+                            startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        } catch (RuntimeException e) {
+                            Toast.makeText(this, "Open Settings \u2192 Accessibility \u2192 Kindesk remote help.",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .setNegativeButton(Lang.t("Not now"), (d, w) -> {
+                        MeetingSession s = MeetingSession.current;
+                        if (s != null && s.pendingControlFrom >= 0) s.refuseControl(s.pendingControlFrom);
+                    })
+                    .setCancelable(false);
+            if (restricted) {
+                b.setNeutralButton(Lang.t("Allow restricted setting"), (d, w) -> {
                     try {
-                        startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                    } catch (RuntimeException e) {
-                        Toast.makeText(this, "Open Settings → Accessibility → Kindesk remote help.", Toast.LENGTH_LONG).show();
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException ignored) {
+                        // No app page.
                     }
-                })
-                .setNegativeButton(Lang.t("Not now"), null)
-                .show());
+                    // Show the steps again when they come back, for Step 2.
+                    root.postDelayed(() -> {
+                        MeetingSession s = MeetingSession.current;
+                        if (s != null && s.pendingControlFrom >= 0 && !RemoteControlService.isOn(this)) {
+                            needControlSetup(name);
+                        }
+                    }, 1500);
+                });
+            }
+            setupDialog = b.show();
+        });
     }
 
     /** Three clear choices, as big cards: let them control, tap only, or only show my screen. */
@@ -806,7 +871,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
         String label = Lang.t(shareFirst ? "Share and allow" : allowLabel(chosen[0]));
+        allowOpen = true;
         dlg[0] = new AlertDialog.Builder(this)
+                .setOnDismissListener(x -> allowOpen = false)
                 .setView(sv)
                 .setNegativeButton(Lang.t("Don't allow"), (x, w) -> {
                     if (shareFirst) s.allowAfterShare = -1;
@@ -817,6 +884,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                     if (shareFirst) {
                         s.myAccess = chosen[0];
                         s.allowAfterShare = fromId;
+                        s.controlStatus(fromId, Room.CS_SHARING);
                         toggleShare();
                     } else {
                         s.allowControl(fromId, chosen[0]);
@@ -2704,6 +2772,45 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     private boolean remoteMode;
     private View remoteWait;
+    private TextView remoteWaitTitle;
+    private TextView remoteWaitSub;
+
+    /** What the helper sees while waiting: each step on the other phone, in plain words. */
+    private void waitText(MeetingSession s, Room.Person p) {
+        if (remoteWaitTitle == null) return;
+        Byte st = s.controlState.get(p.id);
+        boolean asked = s.askedControl.contains(p.id);
+        String t;
+        String sub;
+        if (st == null) {
+            t = asked ? Lang.t("Asking {name}…", p.name) : Lang.t("Tap Ask to control", p.name);
+            sub = asked ? Lang.t("A window opens on their phone.") : Lang.t("You can see the screen now. Taps work after they allow.");
+        } else if (st == Room.CS_CHOOSING) {
+            t = Lang.t("{name} is choosing…", p.name);
+            sub = Lang.t("Tell them: keep \"Let them control my phone\" and tap Allow control.");
+        } else if (st == Room.CS_SETUP) {
+            t = Lang.t("{name} is switching on remote help", p.name);
+            sub = Lang.t("One time on their phone: Settings \u2192 Installed apps \u2192 Kindesk remote help \u2192 On. "
+                    + "If it says \"Restricted setting\", they first allow it on the Kindesk app page (\u22EE menu).");
+        } else if (st == Room.CS_SHARING) {
+            t = Lang.t("{name} is starting screen sharing", p.name);
+            sub = Lang.t("Tell them: choose \"Entire screen\" if asked, then tap Start now.");
+        } else if (st == Room.CS_CALL) {
+            t = Lang.t("{name} is on a phone call", p.name);
+            sub = Lang.t("For safety, Allow works after the call ends. Talk inside Kindesk instead.");
+        } else if (st == Room.CS_NO_SHARE) {
+            t = Lang.t("{name} did not start sharing", p.name);
+            sub = Lang.t("Ask again and tell them to tap Start now.");
+        } else if (st == Room.CS_AWAY) {
+            t = Lang.t("Waiting for {name} to open Kindesk", p.name);
+            sub = Lang.t("A notification on their phone asks them to open it.");
+        } else {
+            t = Lang.t("{name} said no", p.name);
+            sub = Lang.t("You can ask again.");
+        }
+        remoteWaitTitle.setText(t);
+        remoteWaitSub.setText(sub);
+    }
     private TextView remoteStatus;
     private LinearLayout remoteKeys;
     private EditText remoteTyper;
@@ -2782,9 +2889,11 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         wb.setCornerRadius(Ui.dp(this, 22));
         wait.setBackground(wb);
         wait.setPadding(Ui.dp(this, 22), Ui.dp(this, 18), Ui.dp(this, 22), Ui.dp(this, 18));
-        wait.addView(Ui.centered(this, Lang.t("Waiting for {name} to tap Allow…", p.name), 16, 0xFFFFFFFF, true));
-        wait.addView(Ui.centered(this, Lang.t("You can see the screen now. Taps work after they allow."), 13, 0xFFC9C5E8,
-                false), Ui.wide(this, 4));
+        remoteWaitTitle = Ui.centered(this, Lang.t("Waiting for {name} to tap Allow…", p.name), 16, 0xFFFFFFFF, true);
+        wait.addView(remoteWaitTitle);
+        remoteWaitSub = Ui.centered(this, Lang.t("You can see the screen now. Taps work after they allow."), 13, 0xFFC9C5E8,
+                false);
+        wait.addView(remoteWaitSub, Ui.wide(this, 4));
         Button again = Ui.button(this, Lang.t("Ask to control"), true);
         again.setOnClickListener(v -> {
             s.requestControl(p.id);
@@ -3273,6 +3382,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         }
         remoteStatus.setText((in ? "\u25CF " : "") + p.name + " · " + what);
         if (remoteWait != null) remoteWait.setVisibility(in ? View.GONE : View.VISIBLE);
+        if (!in) waitText(s, p);
     }
 
     private void askTypeText(int targetId) {
@@ -3461,7 +3571,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 53);
         }
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQUEST_CAPTURE);
+        // The whole screen, never "one app" (Android 14+): with one app the picture freezes when they switch apps.
+        startActivityForResult(Build.VERSION.SDK_INT >= 34
+                ? mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                : mpm.createScreenCaptureIntent(), REQUEST_CAPTURE);
     }
 
     @Override
@@ -3501,7 +3614,8 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             if (s != null && s.allowAfterShare >= 0) {
                 int who = s.allowAfterShare;
                 s.allowAfterShare = -1;
-                s.refuseControl(who); // tell the helper instead of leaving them waiting
+                s.controlStatus(who, Room.CS_NO_SHARE); // tell the helper instead of leaving them waiting
+                s.declineQuietly(who);
             }
             backToTheirApp();
             return;

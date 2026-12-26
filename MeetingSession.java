@@ -851,6 +851,7 @@ final class MeetingSession implements RoomClient.Listener {
 
     void requestControl(int targetId) {
         askedControl.add(targetId);
+        controlState.remove(targetId);
         client.requestControl(targetId);
     }
 
@@ -1505,30 +1506,55 @@ final class MeetingSession implements RoomClient.Listener {
                         : Lang.t("Someone outside the family ({name}) asked to control the phone.", name));
             }
         }
-        if (!sharing && RemoteControlService.isOn(app) && RemoteControlService.instance != null && ui != null) {
-            // One step for the owner: share the screen and allow, from the same question.
-            pendingControlFrom = fromId;
-            bringToFront();
-            ui.askShareAndAllow(fromId, name);
-            return;
-        }
-        if (!sharing) {
-            client.replyControl(fromId, false);
-            extras(name + " asked to control this phone. Share your screen first, then they can ask again.");
-            return;
-        }
-        if (!RemoteControlService.isOn(app) || RemoteControlService.instance == null) {
-            client.replyControl(fromId, false);
-            Ui u = ui;
-            if (u != null) u.needControlSetup(name);
-            else notifyOwner(name + " wants to help by controlling this phone. Open Kindesk to switch on remote help.");
-            return;
-        }
+        // One clear flow: the request waits here (never an automatic "no") while this phone gets ready,
+        // and the helper is told each step.
         pendingControlFrom = fromId;
+        askPending();
+    }
+
+    /** Shows the next step for the waiting request: switch on remote help, or the Allow window. */
+    void askPending() {
+        int fromId = pendingControlFrom;
+        if (fromId < 0 || person(fromId) == null) return;
+        String name = nameOf(fromId);
         Ui u = ui;
+        if (!RemoteControlService.isOn(app) || RemoteControlService.instance == null) {
+            client.sendControlStatus(fromId, Room.CS_SETUP);
+            bringToFront();
+            if (u != null) u.needControlSetup(name);
+            else notifyOwner(Lang.t("{name} wants to help. Open Kindesk and switch on remote help.", name));
+            return;
+        }
+        client.sendControlStatus(fromId, onPhoneCall(app) ? Room.CS_CALL : u == null ? Room.CS_AWAY : Room.CS_CHOOSING);
         bringToFront();
-        if (u != null) u.askAllowControl(fromId, name);
-        else notifyOwner(name + " asks to control this phone. Open Kindesk to allow or refuse.");
+        if (u == null) {
+            notifyOwner(Lang.t("{name} asks to control this phone. Open Kindesk to allow or refuse.", name));
+        } else if (!sharing) {
+            u.askShareAndAllow(fromId, name); // share the screen and allow, from the same window
+        } else {
+            u.askAllowControl(fromId, name);
+        }
+    }
+
+    /** Back in Kindesk (e.g. from Settings): carry on with a waiting request by itself. */
+    void resumePending() {
+        if (pendingControlFrom < 0) return;
+        if (RemoteControlService.isOn(app) && RemoteControlService.instance != null) askPending();
+    }
+
+    /** Tells the helper what is happening here (Room.CS_). */
+    void controlStatus(int helperId, byte state) {
+        if (helperId >= 0) client.sendControlStatus(helperId, state);
+    }
+
+    /** Helper's side: where each phone I asked is up to (Room.CS_). */
+    final Map<Integer, Byte> controlState = new ConcurrentHashMap<>();
+
+    @Override
+    public void onControlStatus(int fromId, byte state) {
+        controlState.put(fromId, state);
+        Ui u = ui;
+        if (u != null) u.refresh();
     }
 
     /**
@@ -1619,7 +1645,8 @@ final class MeetingSession implements RoomClient.Listener {
         pendingControlFrom = -1;
         RemoteControlService svc = RemoteControlService.instance;
         if (svc == null || !sharing) {
-            client.replyControl(fromId, false);
+            pendingControlFrom = fromId; // not ready yet: keep the request and show the next step
+            askPending();
             return;
         }
         int before = controlledBy;
@@ -1636,8 +1663,15 @@ final class MeetingSession implements RoomClient.Listener {
         if (u != null) u.refresh();
     }
 
+    /** Not now (e.g. sharing was not started): the helper already got the reason. */
+    void declineQuietly(int fromId) {
+        if (pendingControlFrom == fromId) pendingControlFrom = -1;
+        client.replyControl(fromId, false);
+    }
+
     void refuseControl(int fromId) {
         if (pendingControlFrom == fromId) pendingControlFrom = -1;
+        if (fromId >= 0) client.sendControlStatus(fromId, Room.CS_REFUSED);
         client.replyControl(fromId, false);
         MeetingLog l = log;
         if (l != null) l.event("Refused control to " + nameOf(fromId));
@@ -2061,6 +2095,8 @@ final class MeetingSession implements RoomClient.Listener {
         Room.Person p = person(targetId);
         String who = p != null ? p.name : "The computer";
         askedControl.remove(targetId);
+        if (allowed) controlState.remove(targetId);
+        else controlState.putIfAbsent(targetId, Room.CS_REFUSED);
         boolean already = allowed && controlling.contains(targetId);
         if (allowed && !already) {
             wasHelp = true;

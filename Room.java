@@ -82,7 +82,15 @@ final class Room {
     static final byte QZ_ANSWER = 1;        // member -> hub: int id + option | hub -> mods: int id + int answered
     static final byte QZ_END = 2;           // host -> hub: int id + correct option
     static final byte QZ_RESULT = 3;        // hub -> all: int id + correct + n + n ints (counts) + UTF-8 "name\tpoints\n.."
-    static final byte FLEET_STATE = 38;     // phone -> controllers: UTF-8 "app\tscreen\tevent" (what it shows now)           // hub -> member (Kindesk Fleet): int slowest screen gap in ms, to save data
+    static final byte FLEET_STATE = 38;
+    static final byte CONTROL_STATUS = 42;  // helped phone -> helper: int target + CS_ state | hub -> helper: int from + state
+    static final byte CS_CHOOSING = 1;      // the Allow window is open on their phone
+    static final byte CS_SETUP = 2;         // they are switching on Kindesk remote help in Settings
+    static final byte CS_SHARING = 3;       // they tapped Share and allow: Android's "Start now" is on screen
+    static final byte CS_CALL = 4;          // they are on a phone call: Allow works after the call
+    static final byte CS_NO_SHARE = 5;      // they did not start screen sharing
+    static final byte CS_REFUSED = 6;       // they tapped Don't allow (helper's own note)
+    static final byte CS_AWAY = 7;          // Kindesk is closed on their phone: a notification asks them to open it     // phone -> controllers: UTF-8 "app\tscreen\tevent" (what it shows now)           // hub -> member (Kindesk Fleet): int slowest screen gap in ms, to save data
 
     // Host commands (HOST_CMD). Co-hosts may use all of them except HC_COHOST.
     static final byte HC_MUTE = 1;          // target
