@@ -716,8 +716,15 @@ final class MeetingSession implements RoomClient.Listener {
         Byte before = accessTo.put(targetId, access);
         Ui u = ui;
         if (u != null) {
-            if (before != null && before != access) u.toast(nameOf(targetId) + " changed your access: " + accessName(access));
-            else if (access != Room.ACCESS_FULL) u.toast(nameOf(targetId) + " allowed: " + accessName(access));
+            String who = nameOf(targetId);
+            if (access == Room.ACCESS_VIEW) {
+                u.toast(Lang.t("{name} chose \"Only show my screen\": you can watch and guide by voice, but not tap. "
+                        + "To control, ask them to choose \"Let them control my phone\".", who));
+            } else if (access == Room.ACCESS_TAP) {
+                u.toast(Lang.t("{name} allowed tapping only: you can press buttons but not type.", who));
+            } else if (before != null && before != access) {
+                u.toast(Lang.t("{name} gave you full control.", who));
+            }
             u.refresh();
         }
     }
