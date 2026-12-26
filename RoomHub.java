@@ -578,6 +578,14 @@ final class RoomHub implements RelayLink.HostListener {
                 }
                 break;
             }
+            case Room.CONTROL_STATUS: {
+                // "Here is where I am" from the phone being asked, to the helper only.
+                if (body.length != 5) break;
+                Member to = members.get(Room.readInt(body));
+                if (to != null && to != from) to.send(sealer.seal(Room.CONTROL_STATUS,
+                        Room.withId(from.id, new byte[] {body[4]})));
+                break;
+            }
             case Room.CONTROL_REPLY: {
                 if (body.length < 5) break;
                 int requesterId = Room.readInt(body);

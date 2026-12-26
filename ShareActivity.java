@@ -162,7 +162,10 @@ public class ShareActivity extends Activity {
 
     private void askToCapture() {
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQUEST_CAPTURE);
+        // The whole screen, never "one app" (Android 14+): otherwise the picture freezes when they switch apps.
+        startActivityForResult(Build.VERSION.SDK_INT >= 34
+                ? mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                : mpm.createScreenCaptureIntent(), REQUEST_CAPTURE);
     }
 
     @Override

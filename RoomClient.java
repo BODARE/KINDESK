@@ -94,6 +94,9 @@ final class RoomClient {
         }
 
         /** A pen stroke (stroke != null) or a cleared board (op == Room.WB_CLEAR). */
+        default void onControlStatus(int fromId, byte state) {
+        }
+
         default void onPointer(int fromId, int owner, byte kind, int color, short[] points) {
         }
 
@@ -197,6 +200,9 @@ final class RoomClient {
                         break;
                     case Room.CONTROL_REQUEST:
                         listener.onControlRequest(Room.readInt(body));
+                        break;
+                    case Room.CONTROL_STATUS:
+                        if (body.length >= 5) listener.onControlStatus(Room.readInt(body), body[4]);
                         break;
                     case Room.CONTROL_REPLY:
                         listener.onControlReply(Room.readInt(body), Room.readFlag(body, 4));
@@ -479,6 +485,11 @@ final class RoomClient {
 
     void requestControl(int targetId) {
         enqueue(Room.CONTROL_REQUEST, Room.intBytes(targetId));
+    }
+
+    /** Tells the helper where the Allow is up to on this phone (Room.CS_). */
+    void sendControlStatus(int helperId, byte state) {
+        enqueue(Room.CONTROL_STATUS, java.nio.ByteBuffer.allocate(5).putInt(helperId).put(state).array());
     }
 
     void replyControl(int requesterId, boolean allow) {
