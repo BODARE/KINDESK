@@ -1063,10 +1063,27 @@ final class MeetingSession implements RoomClient.Listener {
 
     /** Data saver from the More menu: always send small pictures. */
     volatile boolean dataSaver;
+    /** When the helper last tapped or swiped this phone (uptime ms). */
+    volatile long lastInputAt;
+    private int steadyLevel;
+    private long levelSince;
+    private int levelSeen = -1;
 
-    /** 0 good, 1 slow, 2 weak (or data saver): screens and camera pictures get smaller as it drops. */
-    int netLevel() {
-        return dataSaver ? 2 : client.netLevel();
+    /**
+     * 0 good, 1 slow, 2 weak (or data saver): screens and camera pictures get smaller as it drops. Changes only
+     * after the network stays that way for a while, so the picture doesn't flicker between sharp and blurry.
+     */
+    synchronized int netLevel() {
+        if (dataSaver) return 2;
+        int raw = client.netLevel();
+        long now = android.os.SystemClock.uptimeMillis();
+        if (raw != levelSeen) {
+            levelSeen = raw;
+            levelSince = now;
+        }
+        long hold = raw > steadyLevel ? 3000 : 8000; // drop quality after 3 s of trouble, recover after 8 s of calm
+        if (raw != steadyLevel && now - levelSince >= hold) steadyLevel = raw;
+        return steadyLevel;
     }
 
     private void setMicQuietly() {
@@ -2075,6 +2092,7 @@ final class MeetingSession implements RoomClient.Listener {
         if (input.code == 1 && input.action != Room.IN_GLOBAL && input.action != Room.IN_CHAR) {
             fleetBoostUntil = System.currentTimeMillis() + 4000; // the controller is looking at this phone
         }
+        lastInputAt = android.os.SystemClock.uptimeMillis(); // pictures go out faster while being controlled
         if (teaching && (input.action == Room.IN_DOWN || input.action == Room.IN_CLICK)) teachStep(input);
         RemoteControlService svc = RemoteControlService.instance;
         if (svc != null) svc.input(input);

@@ -270,24 +270,44 @@ public class MeetingService extends Service {
         captureThread = new HandlerThread("kindesk-meeting-capture");
         captureThread.start();
         Handler h = new Handler(captureThread.getLooper());
+        captureHandler = h;
         imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
         imageReader.setOnImageAvailableListener(r -> onImage(r), h);
         virtualDisplay = projection.createVirtualDisplay("kindesk-meeting", width, height, dpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader.getSurface(), null, h);
     }
 
+    private Handler captureHandler;
+    private boolean retryPosted;
+
     private void onImage(ImageReader reader) {
         Image image = null;
         try {
+            MeetingSession cur = MeetingSession.current;
+            if (cur != null && cur.fleetGap <= 0) {
+                // Too soon for the next picture: wait, then send the newest one. Never drop the last picture,
+                // or the helper keeps seeing an old screen once this one stops changing.
+                long wait = pictureGap(cur) - (SystemClock.uptimeMillis() - lastFrameAt);
+                if (wait > 0) {
+                    if (!retryPosted && captureHandler != null) {
+                        retryPosted = true;
+                        captureHandler.postDelayed(() -> {
+                            retryPosted = false;
+                            if (imageReader == reader) onImage(reader);
+                        }, wait);
+                    }
+                    return;
+                }
+            }
             image = reader.acquireLatestImage();
             MeetingSession s = MeetingSession.current;
             if (image == null || s == null) return;
             int people = Math.max(1, s.people.size());
-            long gap = people <= 3 ? 150 : people <= 10 ? 250 : people <= 25 ? 400 : 600;
             boolean fleetIdle = s.fleetGap > 0 && System.currentTimeMillis() > s.fleetBoostUntil;
-            if (s.fleetGap > 0) gap = fleetIdle ? s.fleetGap : 200; // a fleet phone: fast only while being tapped
+            long gap = s.fleetGap > 0 ? (fleetIdle ? s.fleetGap : 200) : pictureGap(s);
             int level = s.fleetGap > 0 ? 0 : s.netLevel();
-            if (level == 2) gap = Math.max(gap * 2, 500); // weak network: fewer pictures
+            boolean beingHelped = SystemClock.uptimeMillis() - s.lastInputAt < 4000;
+            if (beingHelped && level == 2) level = 1; // while being controlled, keep the picture readable
             long now = SystemClock.uptimeMillis();
             if (now - lastFrameAt < gap) return;
             lastFrameAt = now;
@@ -337,6 +357,16 @@ public class MeetingService extends Service {
         } finally {
             if (image != null) image.close();
         }
+    }
+
+    /** Time between pictures: fast while a helper is tapping, slower in big meetings or on a weak network. */
+    private static long pictureGap(MeetingSession s) {
+        int people = Math.max(1, s.people.size());
+        long gap = people <= 3 ? 150 : people <= 10 ? 250 : people <= 25 ? 400 : 600;
+        boolean helping = SystemClock.uptimeMillis() - s.lastInputAt < 4000;
+        if (helping) gap = Math.min(gap, 90); // right after a tap or swipe: the result shows quickly
+        else if (s.netLevel() == 2) gap = Math.max(gap * 2, 500);
+        return gap;
     }
 
     private void stopCapture() {

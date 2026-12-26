@@ -256,15 +256,21 @@ public class RemoteControlService extends AccessibilityService {
                     strokeStart = System.currentTimeMillis();
                     firstX = lastX = x;
                     firstY = lastY = y;
+                    liveReset();
                     break;
                 case Room.IN_MOVE:
                     if (stroke != null && Math.hypot(x - lastX, y - lastY) > 2) {
                         stroke.lineTo(x, y);
                         lastX = x;
                         lastY = y;
+                        liveMove(x, y);
                     }
                     break;
                 case Room.IN_UP:
+                    if (stroke != null && liveUp(x, y)) {
+                        stroke = null; // the finger moved live on the phone: already done
+                        break;
+                    }
                     if (stroke != null) {
                         stroke.lineTo(x, y);
                         long took = System.currentTimeMillis() - strokeStart;
@@ -627,6 +633,112 @@ public class RemoteControlService extends AccessibilityService {
             b.append(c);
         }
         return b.toString();
+    }
+
+    // ------------------------------------------------------------------ live drag and scroll
+    /*
+     * A drag or scroll moves on this phone while the helper's finger moves (Android 8+ "continued strokes"),
+     * instead of being played back only after the finger lifts. A tap or long press stays as before.
+     * If this phone cancels a continued stroke (some brands do), it falls back to playing the swipe at the end.
+     */
+    private static volatile boolean liveBroken;
+    private GestureDescription.StrokeDescription liveStroke;
+    private boolean liveOn;
+    private boolean liveInFlight;
+    private boolean liveEnding;
+    private boolean liveFailed;
+    private float liveX;
+    private float liveY;
+    private long liveAt;
+    private final List<float[]> livePending = new java.util.ArrayList<>();
+
+    private void liveReset() {
+        liveStroke = null;
+        liveOn = false;
+        liveInFlight = false;
+        liveEnding = false;
+        liveFailed = false;
+        livePending.clear();
+    }
+
+    private void liveMove(float x, float y) {
+        if (liveBroken || liveFailed) return;
+        if (!liveOn) {
+            if (Math.hypot(x - firstX, y - firstY) < 18) return; // still a tap or long press so far
+            liveOn = true;
+            liveX = firstX;
+            liveY = firstY;
+            liveAt = strokeStart;
+        }
+        livePending.add(new float[] {x, y});
+        if (!liveInFlight) liveSend(false);
+    }
+
+    /** Finger lifted: true if the gesture was live (and is now finished). */
+    private boolean liveUp(float x, float y) {
+        if (!liveOn || liveFailed) return false;
+        livePending.add(new float[] {x, y});
+        liveEnding = true;
+        if (!liveInFlight) liveSend(true);
+        return true;
+    }
+
+    private void liveSend(boolean last) {
+        if (livePending.isEmpty() && !last) return;
+        Path seg = new Path();
+        seg.moveTo(liveX, liveY);
+        for (float[] pt : livePending) seg.lineTo(pt[0], pt[1]);
+        if (livePending.isEmpty()) seg.lineTo(liveX + 0.5f, liveY + 0.5f); // a path needs some length
+        float[] end = livePending.isEmpty() ? new float[] {liveX, liveY} : livePending.get(livePending.size() - 1);
+        livePending.clear();
+        long now = System.currentTimeMillis();
+        long dur = Math.max(16, Math.min(now - liveAt, 300));
+        boolean more = !last;
+        try {
+            liveStroke = liveStroke == null
+                    ? new GestureDescription.StrokeDescription(seg, 0, dur, more)
+                    : liveStroke.continueStroke(seg, 0, dur, more);
+            GestureDescription g = new GestureDescription.Builder().addStroke(liveStroke).build();
+            liveInFlight = true;
+            liveX = end[0];
+            liveY = end[1];
+            liveAt = now;
+            boolean sent = dispatchGesture(g, new GestureResultCallback() {
+                @Override
+                public void onCompleted(GestureDescription d) {
+                    liveInFlight = false;
+                    if (!more) {
+                        liveStroke = null;
+                        return;
+                    }
+                    if (liveEnding) liveSend(true);
+                    else if (!livePending.isEmpty()) liveSend(false);
+                }
+
+                @Override
+                public void onCancelled(GestureDescription d) {
+                    liveInFlight = false;
+                    liveFail();
+                }
+            }, main);
+            if (!sent) liveFail();
+        } catch (RuntimeException e) {
+            liveInFlight = false;
+            liveFail();
+        }
+    }
+
+    private void liveFail() {
+        // Fall back for the rest of this session: the swipe is played when the finger lifts, as before.
+        liveBroken = true;
+        liveFailed = true;
+        liveStroke = null;
+        livePending.clear();
+        if (liveEnding && stroke != null) {
+            long took = System.currentTimeMillis() - strokeStart;
+            play(stroke, Math.max(80, Math.min(took, 1500)));
+            stroke = null;
+        }
     }
 
     private void play(Path path, long duration) {
