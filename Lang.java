@@ -154,6 +154,11 @@ final class Lang {
         put("Share", "शेयर", "शेअर");
         put("Lower", "हाथ नीचे", "हात खाली");
         put("Raise", "हाथ उठाएँ", "हात वर");
+        put("Battery settings", "बैटरी सेटिंग्स", "बॅटरी सेटिंग्ज");
+        put("Taps are not reaching {name}'s phone", "टैप {name} के फ़ोन तक नहीं पहुँच रहे", "टॅप {name} यांच्या फोनपर्यंत पोहोचत नाहीत");
+        put("Their phone stopped Kindesk remote help. They see the fix now: switch it OFF and ON again in Settings, and allow Kindesk in Battery settings.", "उनके फ़ोन ने Kindesk रिमोट हेल्प रोक दी। उन्हें अभी उपाय दिख रहा है: सेटिंग्स में इसे बंद करके फिर चालू करें, और बैटरी सेटिंग्स में Kindesk को अनुमति दें।", "त्यांच्या फोनने Kindesk रिमोट हेल्प थांबवले. त्यांना आता उपाय दिसत आहे: सेटिंग्जमध्ये ते बंद करून पुन्हा चालू करा, आणि बॅटरी सेटिंग्जमध्ये Kindesk ला परवानगी द्या.");
+        put("Private screen on {name}'s phone", "{name} के फ़ोन पर निजी स्क्रीन", "{name} यांच्या फोनवर खाजगी स्क्रीन");
+        put("A banking, UPI or password screen is open, so taps are paused. They can go back.", "बैंकिंग, UPI या पासवर्ड स्क्रीन खुली है, इसलिए टैप रुके हैं। वे वापस जा सकते हैं।", "बँकिंग, UPI किंवा पासवर्ड स्क्रीन उघडी आहे, म्हणून टॅप थांबले आहेत. ते मागे जाऊ शकतात.");
         put("Asking {name}…", "{name} से पूछ रहे हैं…", "{name} यांना विचारत आहे…");
         put("Tap Ask to control", "Ask to control दबाएँ", "Ask to control दाबा");
         put("A window opens on their phone.", "उनके फ़ोन पर एक विंडो खुलेगी।", "त्यांच्या फोनवर एक विंडो उघडेल.");

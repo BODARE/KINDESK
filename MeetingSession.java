@@ -2132,7 +2132,24 @@ final class MeetingSession implements RoomClient.Listener {
         if (teaching && (input.action == Room.IN_DOWN || input.action == Room.IN_CLICK)) teachStep(input);
         RemoteControlService svc = RemoteControlService.instance;
         if (svc != null) svc.input(input);
+        // Tell the helper when taps can't work, instead of letting them tap on a phone that ignores them.
+        byte now = svc == null ? Room.CS_STOPPED : RemoteControlService.privateScreen ? Room.CS_PRIVATE : Room.CS_OK;
+        long t = System.currentTimeMillis();
+        if (now != lastTapState || (now != Room.CS_OK && t - lastTapStateAt > 4000)) {
+            if (now != Room.CS_OK || lastTapState != Room.CS_OK) client.sendControlStatus(fromId, now);
+            boolean newlyStopped = now == Room.CS_STOPPED && lastTapState != Room.CS_STOPPED;
+            lastTapState = now;
+            lastTapStateAt = t;
+            if (newlyStopped) { // once, so it doesn't pull them out of Settings while they fix it
+                Ui u = ui;
+                bringToFront();
+                if (u != null) u.needControlSetup(controlledByName);
+            }
+        }
     }
+
+    private byte lastTapState = Room.CS_OK;
+    private long lastTapStateAt;
 
     @Override
     public void onControlEnded(int otherId) {

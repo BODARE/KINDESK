@@ -90,7 +90,10 @@ final class Room {
     static final byte CS_CALL = 4;          // they are on a phone call: Allow works after the call
     static final byte CS_NO_SHARE = 5;      // they did not start screen sharing
     static final byte CS_REFUSED = 6;       // they tapped Don't allow (helper's own note)
-    static final byte CS_AWAY = 7;          // Kindesk is closed on their phone: a notification asks them to open it     // phone -> controllers: UTF-8 "app\tscreen\tevent" (what it shows now)           // hub -> member (Kindesk Fleet): int slowest screen gap in ms, to save data
+    static final byte CS_AWAY = 7;
+    static final byte CS_STOPPED = 8;       // allowed, but their phone stopped Kindesk remote help: taps can't reach it
+    static final byte CS_PRIVATE = 9;       // a banking, UPI or password screen is open: taps are paused
+    static final byte CS_OK = 10;           // taps are reaching their phone again          // Kindesk is closed on their phone: a notification asks them to open it     // phone -> controllers: UTF-8 "app\tscreen\tevent" (what it shows now)           // hub -> member (Kindesk Fleet): int slowest screen gap in ms, to save data
 
     // Host commands (HOST_CMD). Co-hosts may use all of them except HC_COHOST.
     static final byte HC_MUTE = 1;          // target
