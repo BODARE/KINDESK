@@ -306,6 +306,57 @@ final class KindeskAdmin {
         installsChanged = true;
     }
 
+    static final String[] PROBLEMS = {"c_setup", "c_stopped", "c_stopped_mid", "c_noshare", "c_refused", "c_call",
+            "c_private"};
+
+    /**
+     * Owner panel, Phones tab: how remote help goes on each phone brand and model, from the counts apps send
+     * (help asked, worked, and where it stopped). Only phones that got a help request are listed.
+     */
+    synchronized String phonesJson() {
+        Map<String, long[]> brands = new TreeMap<>();
+        Map<String, long[]> models = new TreeMap<>();
+        String[] keys = {"c_ask", "c_worked", "c_setup", "c_stopped", "c_stopped_mid", "c_noshare", "c_refused",
+                "c_call", "c_private", "c_tapfix", "c_gcancel", "c_stop_battery"};
+        for (Map.Entry<String, String[]> e : installs.entrySet()) {
+            Use u = uses.get(e.getKey());
+            if (u == null || u.counts.getOrDefault("f.c_ask", 0L) == 0) continue;
+            String[] v = e.getValue();
+            String brand = v[5] == null || v[5].isEmpty() ? "unknown" : v[5].toLowerCase(java.util.Locale.ROOT);
+            String model = brand + " " + (v.length > 9 && v[9] != null && !v[9].isEmpty() ? v[9] : "?")
+                    + " \u00b7 Android " + (v[4].isEmpty() ? "?" : v[4]);
+            long[] b = brands.computeIfAbsent(brand, k -> new long[keys.length + 1]);
+            long[] m = models.computeIfAbsent(model, k -> new long[keys.length + 1]);
+            b[keys.length]++;
+            m[keys.length]++;
+            for (int i = 0; i < keys.length; i++) {
+                long n = u.counts.getOrDefault("f." + keys[i], 0L);
+                b[i] += n;
+                m[i] += n;
+            }
+        }
+        StringBuilder j = new StringBuilder("{\"keys\":[");
+        for (int i = 0; i < keys.length; i++) j.append(i > 0 ? "," : "").append('"').append(keys[i]).append('"');
+        j.append(",\"phones\"],\"brands\":");
+        rows(j, brands, 100);
+        j.append(",\"models\":");
+        rows(j, models, 200);
+        return j.append('}').toString();
+    }
+
+    private static void rows(StringBuilder j, Map<String, long[]> m, int max) {
+        List<Map.Entry<String, long[]>> l = new ArrayList<>(m.entrySet());
+        l.sort((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0]));
+        j.append('[');
+        for (int i = 0; i < Math.min(max, l.size()); i++) {
+            j.append(i > 0 ? "," : "").append("{\"name\":\"").append(l.get(i).getKey()).append("\",\"n\":[");
+            long[] v = l.get(i).getValue();
+            for (int k = 0; k < v.length; k++) j.append(k > 0 ? "," : "").append(v[k]);
+            j.append("]}");
+        }
+        j.append(']');
+    }
+
     /** Owner panel: the apps seen most recently, with what each one did. */
     synchronized String usersJson() {
         List<Map.Entry<String, String[]>> all = new ArrayList<>(installs.entrySet());
@@ -330,6 +381,7 @@ final class KindeskAdmin {
             j.append(i > 0 ? "," : "").append("{\"id\":\"").append(id.substring(0, 6).toUpperCase(java.util.Locale.ROOT))
                     .append("\",\"platform\":\"").append(v[2]).append("\",\"version\":\"").append(v[3])
                     .append("\",\"os\":\"").append(v[4]).append("\",\"brand\":\"").append(v[5])
+                    .append("\",\"model\":\"").append(v.length > 9 && v[9] != null ? v[9] : "")
                     .append("\",\"lang\":\"").append(v[6]).append("\",\"plan\":\"").append(v.length > 7 ? v[7] : "free")
                     .append("\",\"signed\":").append(v.length > 8 && "1".equals(v[8])).append(",\"first\":").append(v[0])
                     .append(",\"last\":").append(v[1]).append(",\"opens\":").append(u == null ? 0 : u.opens)
@@ -421,6 +473,13 @@ final class KindeskAdmin {
         if (f.length > 2) v[4] = clean(f[2], 40);
         if (f.length > 3) v[5] = clean(f[3], 24);
         if (f.length > 4) v[6] = clean(f[4], 8);
+        if (f.length > 5) {
+            if (v.length < 10) {
+                v = Arrays.copyOf(v, 10);
+                installs.put(id, v);
+            }
+            v[9] = clean(f[5], 32);
+        }
         while (activePerDay.size() > 90) activePerDay.pollFirstEntry();
         installsChanged = true;
     }
@@ -512,7 +571,7 @@ final class KindeskAdmin {
             String line;
             while ((line = r.readLine()) != null) {
                 String[] f = line.split("\t", -1);
-                if ((f.length == 9 || f.length == 11) && "i".equals(f[0])) {
+                if (f.length >= 9 && f.length <= 14 && "i".equals(f[0])) {
                     installs.put(f[1], Arrays.copyOfRange(f, 2, f.length));
                 } else if (f.length == 3 && "a".equals(f[0])) {
                     activePerDay.put(f[1], Long.parseLong(f[2]));
@@ -684,6 +743,14 @@ final class KindeskAdmin {
                             f.getOrDefault("method", amount > 0 ? "UPI" : "Gift"), f.getOrDefault("note", ""));
                 }
                 send(s, 200, "application/json", "{\"message\":\"" + msg.replace("\"", "'") + "\"}", null);
+                return;
+            }
+            if (path.equals("/admin/phones")) {
+                if (!ok) {
+                    send(s, 401, "application/json", "{\"error\":\"signed out\"}", null);
+                    return;
+                }
+                send(s, 200, "application/json", phonesJson(), null);
                 return;
             }
             if (path.equals("/admin/users")) {
@@ -1011,7 +1078,7 @@ final class KindeskAdmin {
             + "<div class=\"s\" id=\"sub\">Loading…</div></div><div class=\"sp\"></div>"
             + "<div class=\"pill\"><span class=\"dot\"></span><span id=\"upd\">Live</span></div>"
             + "<a class=\"out\" href=\"/admin/logout\">Sign out</a></div></header><main>"
-            + "<nav class=\"tabs\"><button data-t=\"users\" class=\"on\">👥 All users <span id=\"tcU\"></span></button><button data-t=\"overview\">📊 Overview</button><button data-t=\"money\">₹ Money <span id=\"tcM\"></span></button></nav>"
+            + "<nav class=\"tabs\"><button data-t=\"users\" class=\"on\">👥 All users <span id=\"tcU\"></span></button><button data-t=\"overview\">📊 Overview</button><button data-t=\"money\">₹ Money <span id=\"tcM\"></span></button><button data-t=\"phones\">📱 Phones <span id=\"tcP\"></span></button></nav>"
             + "<section class=\"tab\" id=\"t-users\">"
             + "<div class=\"g k4\">"
             + "<div class=\"card hi\"><div class=\"lab\">Installed apps</div><div class=\"big\" id=\"uI\">–</div><div class=\"sm\" id=\"uI2\"></div></div>"
@@ -1074,6 +1141,12 @@ final class KindeskAdmin {
             + " content are never shown here: they are locked end to end.</div><table id=\"live\"></table></div>"
             + "<div class=\"card\"><h2>Day by day</h2><table id=\"daytab\"></table></div></div>"
             + "</section>"
+            + "<section class=\"tab\" id=\"t-phones\" hidden>"
+            + "<div class=\"card sec\"><h2>Remote help by phone brand</h2><div class=\"sm\">How control goes on each brand: how often help was asked, how often a tap really reached the phone, and the most common reason it stopped. Fix the worst brand first. Counts only, from apps with Help improve Kindesk on (1.0.60 or newer).</div>"
+            + "<div style=\"overflow-x:auto;margin-top:10px\"><table id=\"pb\"></table></div></div>"
+            + "<div class=\"card sec\"><h2>By model and Android version</h2><div style=\"overflow-x:auto;margin-top:10px\"><table id=\"pm\"></table></div></div>"
+            + "<div class=\"card sec\"><h2>What the problems mean</h2><div class=\"sm\"><b>Switch off</b>: remote help was never switched on. <b>Stopped by phone</b>: on, but the brand's battery saver killed it (Oppo, Vivo, Xiaomi). <b>Stopped mid-help</b>: killed while being helped. <b>Screen share cancelled</b>: they didn't tap Start now. <b>Refused</b>: they said no. <b>Phone call</b>: blocked for safety during a call. <b>Private screen</b>: banking / UPI / password screen. <b>Tap fallback</b>: Android ignored a gesture and Kindesk pressed the button directly. <b>Battery limited</b>: stopped while battery was still restricted.</div></div>"
+            + "</section>"
             + "<section class=\"tab\" id=\"t-money\" hidden>"
             + "<div class=\"g k2\">"
             + "<div class=\"card hi\"><div class=\"lab\">Money this month</div><div class=\"big\" id=\"mo\">–</div><div class=\"sm\" id=\"mo2\"></div></div>"
@@ -1112,7 +1185,7 @@ final class KindeskAdmin {
             + "+(val(x)/m*100)+'%\"></i><b>'+lab(x)+'</b></div>').join('')}"
             + "async function load(){let r;try{r=await fetch('/admin/data',{cache:'no-store'})}catch(e){$('upd').textContent='Offline';return}"
             + "if(r.status==401){location.href='/admin';return}const d=await r.json();"
-            + "$('sub').textContent='Server up for '+ago(d.now-d.startedAt)+' · kindesk.onrender.com · dashboard v55';"
+            + "$('sub').textContent='Server up for '+ago(d.now-d.startedAt)+' · kindesk.onrender.com · dashboard v60';"
             + "$('upd').textContent='Live · '+new Date(d.now).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});"
             + "$('on').textContent=fmt(d.live.online);$('on2').textContent='Peak '+fmt(d.totals.peak)+(d.totals.peakAt?' · '+new Date(d.totals.peakAt).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'');"
             + "$('rm').textContent=fmt(d.live.active);$('rm2').textContent=fmt(d.live.inRooms)+' people inside · '+fmt(d.live.rooms-d.live.active)+' waiting for someone';"
@@ -1165,7 +1238,7 @@ final class KindeskAdmin {
             + "document.getElementById('gGo').onclick=async()=>{const b=new URLSearchParams({email:$('gEmail').value,"
             + "plan:$('gPlan').value,days:$('gDays').value,amount:$('gAmt').value||'0',method:$('gMet').value,note:$('gNote').value});try{const r=await fetch('/admin/grant',{method:'POST',body:b});"
             + "const j=await r.json();$('gMsg').textContent=j.message||j.error||'';load();users();}catch(e){$('gMsg').textContent='Failed';}};"
-            + "const FN={'m.meeting':'Meetings (min)','m.help':'Remote help (min)','m.fleet':'Fleet (min)','f.meeting_hosted':'Meetings hosted',"
+            + "const FN={'f.c_ask':'Help asked on this phone','f.c_worked':'Help worked','f.c_setup':'Help: switch was off','f.c_stopped':'Help: stopped by phone','f.c_stopped_mid':'Help: stopped mid-help','f.c_noshare':'Help: share cancelled','f.c_refused':'Help refused','f.c_call':'Help: during a call','f.c_private':'Help: private screen','f.c_tapfix':'Tap fallbacks','f.c_gcancel':'Gestures cancelled','f.c_stop_battery':'Help: battery limited','m.meeting':'Meetings (min)','m.help':'Remote help (min)','m.fleet':'Fleet (min)','f.meeting_hosted':'Meetings hosted',"
             + "'f.fleet_started':'Fleets started','f.gave_help':'Gave help','f.got_help':'Got help','f.share_screen':'Shared screen','f.chat':'Chat messages',"
             + "'f.draw':'Draw on screen','f.file_sent':'Files sent','f.quiz':'Class quizzes','f.teach_mode':'Teach mode','f.ai_minutes':'AI minutes',"
             + "'f.translate':'Live translation','f.ai_ask':'Ask AI','f.doc_reader':'Document reader','f.tasks':'Task tracker','f.meeting_pack':'Meeting pack',"
@@ -1199,6 +1272,16 @@ final class KindeskAdmin {
             + "+'<h2 style=\"margin-top:18px\">Tools used</h2>'+(c.length?'<table>'+c.map(k=>'<tr><td>'+esc(FN[k]||k)+'</td><td class=n><b>'+fmt(u.counts[k])+'</b></td></tr>').join('')+'</table>':'<div class=empty>No tools used yet.</div>')"
             + "+'<div class=sm style=\"margin-top:12px\">Only numbers. Kindesk never stores who they met, codes, screens, voices or messages.</div>';$('um').style.display='flex'}"
             + "$('umx').onclick=()=>$('um').style.display='none';$('um').onclick=e=>{if(e.target.id=='um')$('um').style.display='none'};$('uq').oninput=drawUsers;"
+            + "const PK={c_setup:'Switch off',c_stopped:'Stopped by phone',c_stopped_mid:'Stopped mid-help',c_noshare:'Screen share cancelled',c_refused:'Refused',c_call:'Phone call',c_private:'Private screen'};"
+            + "function prow(r,K,first){const v={};K.forEach((k,i)=>v[k]=r.n[i]);const pc=v.c_ask?Math.min(100,Math.round(100*v.c_worked/v.c_ask)):0;"
+            + "const pr=Object.keys(PK).filter(k=>v[k]>0).sort((a,b)=>v[b]-v[a]);const col=pc>=80?'#0E8F84':pc>=50?'#B7791F':'#C53030';"
+            + "return '<tr><td><b>'+esc(first?r.name.charAt(0).toUpperCase()+r.name.slice(1):r.name)+'</b></td><td class=n>'+fmt(v.phones)+'</td><td class=n>'+fmt(v.c_ask)+'</td><td class=n>'+fmt(v.c_worked)"
+            + "+'</td><td class=n><b style=\"color:'+col+'\">'+pc+'%</b></td><td>'+(pr.length?PK[pr[0]]+' ('+fmt(v[pr[0]])+')':'–')+'</td><td class=n>'+fmt(v.c_tapfix)+'</td><td class=n>'+fmt(v.c_stop_battery)+'</td></tr>'}"
+            + "async function phones(){try{const r=await fetch('/admin/phones',{cache:'no-store'});if(!r.ok)return;const P=await r.json();"
+            + "const H='<tr><th>Phone</th><th class=n>Phones</th><th class=n>Help asked</th><th class=n>Worked</th><th class=n>Success</th><th>Main problem</th><th class=n>Tap fallbacks</th><th class=n>Battery limited</th></tr>';"
+            + "$('tcP').textContent=P.brands.length?'('+P.brands.length+')':'';"
+            + "$('pb').innerHTML=P.brands.length?H+P.brands.map(b=>prow(b,P.keys,true)).join(''):'<div class=empty>No help requests yet. As soon as phones with 1.0.60 get help, each brand shows here.</div>';"
+            + "$('pm').innerHTML=P.models.length?H.replace('Phone<','Model<')+P.models.map(b=>prow(b,P.keys,false)).join(''):'<div class=empty>Nothing yet.</div>'}catch(e){}}"
             + "async function users(){try{const r=await fetch('/admin/users',{cache:'no-store'});if(!r.ok)return;U=await r.json();"
             + "let tot=0;const sum={};U.forEach(u=>{tot+=u.minutes;Object.keys(u.counts).forEach(k=>{if(k.startsWith('f.'))sum[k]=(sum[k]||0)+u.counts[k]})});"
             + "const sg=U.filter(u=>u.signed).length;$('uR2').textContent=fmt(sg)+' registered · '+fmt(U.length-sg)+' guests in the list below';$('tcU').textContent='('+fmt(U.length)+')';"
@@ -1211,6 +1294,6 @@ final class KindeskAdmin {
             + "$('tx').innerHTML=M.list.length?'<tr><th>Date</th><th>Customer</th><th>Plan</th><th class=n>Days</th><th class=n>Amount</th><th>Method</th><th>Note</th></tr>'"
             + "+M.list.map(p=>'<tr><td>'+dt(p.at)+'</td><td>'+esc(p.email)+'</td><td>'+esc(PN[p.plan]||(p.plan=='free'?'Removed':p.plan))+'</td><td class=n>'+fmt(p.days)"
             + "+'</td><td class=n><b>'+(p.amount?r(p.amount):'–')+'</b></td><td>'+esc(p.method)+'</td><td>'+esc(p.note)+'</td></tr>').join(''):'<div class=empty>No transactions yet. Record one below.</div>'}"
-            + "load();gh();users();setInterval(load,10000);setInterval(users,30000);setInterval(gh,300000);"
+            + "load();gh();users();phones();setInterval(load,10000);setInterval(users,30000);setInterval(phones,60000);setInterval(gh,300000);"
             + "</script></body></html>";
 }

@@ -363,8 +363,9 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(Ui.PAPER);
-        LinearLayout head = Ui.header(this, Lang.t("Get Kindesk ready"),
-                Lang.t("Turn these on once so meetings and remote help work smoothly. You can change them any time."));
+        LinearLayout head = Ui.header(this, Lang.t("Phone check"),
+                Lang.t("Turn these on once so meetings and remote help work smoothly on your {name}. You can change them "
+                        + "any time.", PhoneCheck.brandName()));
         head.getChildAt(0).setOnClickListener(v -> readyDone());
         page.addView(head);
         ScrollView scroll = new ScrollView(this);
@@ -373,10 +374,47 @@ public class MainActivity extends Activity {
         col.setPadding(dp(16), dp(14), dp(16), dp(24));
 
         boolean sdk33 = android.os.Build.VERSION.SDK_INT >= 33;
+        int problems = PhoneCheck.problems(this);
+        LinearLayout sum = Ui.box(this);
+        sum.setBackground(round(problems == 0 ? 0xFFDDF6F3 : 0xFFFFF4E0, 16));
+        sum.addView(Ui.text(this, problems == 0 ? "\u2705 " + Lang.t("Ready for remote help")
+                : "\u26A0 " + Lang.t("{name} things can stop remote help on this phone", String.valueOf(problems)), 16,
+                problems == 0 ? 0xFF0B6B62 : 0xFF8A4B00, true));
+        sum.addView(Ui.text(this, problems == 0 ? Lang.t("Everything Kindesk needs is on.")
+                : Lang.t("Tap Fix on each one below. It opens the right page for your phone."), 13, Ui.MUTED, false),
+                Ui.wide(this, 4));
+        col.addView(sum);
+        LinearLayout gap = new LinearLayout(this);
+        col.addView(gap, new LinearLayout.LayoutParams(1, dp(10)));
+        boolean stopped = PhoneCheck.remoteHelpStopped(this);
         col.addView(readyRow(Icon.SHIELD, Lang.t("Remote help switch"),
-                Lang.t("Lets a family member you allow tap, swipe and type on this phone, for example to fill a form "
+                stopped ? Lang.t("It is on, but this phone stopped it. Tap Fix \u2192 Kindesk remote help \u2192 switch OFF, "
+                        + "then ON again.")
+                        : Lang.t("Lets a family member you allow tap, swipe and type on this phone, for example to fill a form "
                         + "for you. Needed on the phone that gets help, and on every phone in a Kindesk Fleet."),
-                RemoteControlService.isOn(this), v -> explainRemoteHelp()));
+                RemoteControlService.isOn(this) && !stopped, stopped ? Lang.t("Fix") : Lang.t("Turn on"),
+                v -> {
+                    if (stopped) PhoneCheck.openAccessibility(this);
+                    else explainRemoteHelp();
+                }));
+        col.addView(readyRow(Icon.EARPIECE, Lang.t("Battery: let Kindesk run"),
+                Lang.t("Otherwise the phone stops Kindesk in the background and taps stop working. On the page that "
+                        + "opens: {name}", Lang.t(PhoneCheck.batterySteps())),
+                PhoneCheck.batteryFree(this), Lang.t("Fix"), v -> PhoneCheck.openBattery(this)));
+        if (PhoneCheck.strictBrand()) {
+            col.addView(readyRow(Icon.HOME, Lang.t("Auto-start"),
+                    Lang.t("{name} phones need this so remote help keeps working. On the page that opens: ",
+                            PhoneCheck.brandName()) + Lang.t(PhoneCheck.autoStartSteps()),
+                    PhoneCheck.autoStartChecked(this), Lang.t("Fix"), v -> {
+                        PhoneCheck.markAutoStartChecked(this);
+                        PhoneCheck.openAutoStart(this);
+                    }));
+        }
+        if (!PhoneCheck.backgroundDataOk(this)) {
+            col.addView(readyRow(Icon.GLOBE, Lang.t("Mobile data in the background"),
+                    Lang.t("Data saver is blocking Kindesk when you switch apps, so help freezes. Allow Kindesk."),
+                    false, Lang.t("Fix"), v -> PhoneCheck.openBackgroundData(this)));
+        }
         col.addView(readyRow(Icon.MIC, Lang.t("Microphone"),
                 Lang.t("So people can hear you in meetings and while helping."),
                 granted(android.Manifest.permission.RECORD_AUDIO),
@@ -426,6 +464,10 @@ public class MainActivity extends Activity {
     }
 
     private View readyRow(int icon, String title, String sub, boolean on, View.OnClickListener turnOn) {
+        return readyRow(icon, title, sub, on, Lang.t("Turn on"), turnOn);
+    }
+
+    private View readyRow(int icon, String title, String sub, boolean on, String action, View.OnClickListener turnOn) {
         LinearLayout row = Ui.box(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -445,7 +487,7 @@ public class MainActivity extends Activity {
             ok.setBackground(round(0xFFDDF6F3, 99));
             row.addView(ok);
         } else {
-            Button b = bigButton(Lang.t("Turn on"), Ui.VIOLET, WHITE);
+            Button b = bigButton(action, Ui.VIOLET, WHITE);
             b.setTextSize(13);
             b.setOnClickListener(turnOn);
             row.addView(b);
@@ -1074,7 +1116,19 @@ public class MainActivity extends Activity {
         box.addView(choiceCard(Icon.HELP, 0xFF0B6B62, 0xFFDDF6F3, Lang.t("Get help on this phone"),
                 Lang.t("Someone you trust sees your screen and can tap on it, only after you tap Allow."), v -> {
                     dialog[0].dismiss();
-                    askForHelp();
+                    int n = PhoneCheck.problems(this);
+                    if (n == 0) {
+                        askForHelp();
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle(Lang.t("Quick phone check"))
+                            .setMessage(Lang.t("{name} things on this phone can stop remote help (common on {brand} "
+                                    + "phones). Fix them now so your helper's taps work.", String.valueOf(n))
+                                    .replace("{brand}", PhoneCheck.brandName()))
+                            .setPositiveButton(Lang.t("Check now"), (d, w) -> showReady())
+                            .setNegativeButton(Lang.t("Continue anyway"), (d, w) -> askForHelp())
+                            .show();
                 }));
         box.addView(choiceCard(Icon.VIEW, Ui.VIOLET, 0xFFECE4FC, Lang.t("Help someone"),
                 Lang.t("Their phone opens full screen on yours. Tap on it to help, like sitting next to them."), v -> {
@@ -1321,7 +1375,8 @@ public class MainActivity extends Activity {
         pr.addView(switchRow(Lang.t("Help improve Kindesk"),
                 Lang.t("Sends only numbers: minutes used and which tools were used. Never names, codes, screens or messages."),
                 Usage.sharing(this), on -> Usage.setSharing(this, on)));
-        pr.addView(profileRow(Lang.t("App permissions (remote help, mic, camera)"), v -> showReady()));
+        int pc = PhoneCheck.problems(this);
+        pr.addView(profileRow(Lang.t("Phone check") + (pc == 0 ? " \u2705" : " \u26A0 " + pc), v -> showReady()));
         pr.addView(profileRow(Lang.t("Kindesk Tools"), v -> showTools()));
         pr.addView(profileRow(Lang.t("Kindesk Plans") + ": " + Lang.t(Plans.planName(Plans.plan(this))), v -> showPlans()));
         pr.addView(profileRow(Lang.t("How your data is kept safe"), v -> showDataSafety()));
