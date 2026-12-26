@@ -640,49 +640,194 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 .show());
     }
 
-    /** Three choices like a remote-desktop app: full control, tap and swipe only, or watch only. */
+    /** Three clear choices, as big cards: let them control, tap only, or only show my screen. */
     private View accessPicker(byte[] chosen) {
-        MeetingSession ms = MeetingSession.current;
-        boolean trusted = ms == null || ms.trustedForControl();
+        return accessCards(chosen, MeetingSession.current == null || MeetingSession.current.trustedForControl(), null, null);
+    }
+
+    static String allowLabel(byte level) {
+        return level == Room.ACCESS_VIEW ? "Show my screen" : level == Room.ACCESS_TAP ? "Allow tapping" : "Allow control";
+    }
+
+    private View accessCards(byte[] chosen, boolean trusted, String name, java.util.function.Consumer<Byte> changed) {
         if (!trusted) chosen[0] = Room.ACCESS_VIEW;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(this, 20);
-        box.setPadding(p, Ui.dp(this, 4), p, 0);
-        box.addView(Ui.text(this, Lang.t("What can they do?"), 14, Ui.INK, true));
-        android.widget.RadioGroup g = new android.widget.RadioGroup(this);
         String[][] opts = {
-                {Lang.t("Full control"), Lang.t("Tap, swipe and type. Best for filling forms.")},
-                {Lang.t("Tap and swipe only"), Lang.t("They can open apps and press buttons, but not type.")},
-                {Lang.t("Watch only"), Lang.t("They only see your screen and guide you by voice.")}};
+                {"\u270B", Lang.t("Let them control my phone"), Lang.t("They can tap, swipe and type for you, like sitting "
+                        + "with your phone. Best when you want them to fix something.")},
+                {"\uD83D\uDC46", Lang.t("Tap only, no typing"), Lang.t("They can open apps and press buttons. Typing stays "
+                        + "with you.")},
+                {"\uD83D\uDC40", Lang.t("Only show my screen"), Lang.t("They just watch and tell you what to do. You do "
+                        + "all the tapping.")}};
         byte[] levels = {Room.ACCESS_FULL, Room.ACCESS_TAP, Room.ACCESS_VIEW};
-        for (int i = 0; i < 3; i++) {
-            android.widget.RadioButton r = new android.widget.RadioButton(this);
-            r.setId(View.generateViewId());
-            r.setText(opts[i][0] + "\n" + opts[i][1]);
-            r.setTextSize(13);
-            r.setTextColor(Ui.INK);
-            r.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), 0, Ui.dp(this, 6));
-            final byte level = levels[i];
-            r.setOnCheckedChangeListener((b, on) -> {
-                if (on) chosen[0] = level;
-            });
-            if (!trusted && level != Room.ACCESS_VIEW) {
-                r.setEnabled(false);
-                r.setAlpha(0.45f);
+        LinearLayout[] cards = new LinearLayout[3];
+        TextView[] ticks = new TextView[3];
+        Runnable paint = () -> {
+            for (int i = 0; i < 3; i++) {
+                boolean on = levels[i] == chosen[0];
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(Ui.dp(this, 16));
+                g.setColor(on ? 0xFFF3EEFF : 0xFFFFFFFF);
+                g.setStroke(Ui.dp(this, on ? 2 : 1), on ? Ui.VIOLET : 0xFFE6E3F2);
+                cards[i].setBackground(g);
+                ticks[i].setText(on ? "\u2714" : "");
             }
-            g.addView(r);
-            if (level == chosen[0]) r.setChecked(true);
+        };
+        for (int i = 0; i < 3; i++) {
+            final byte level = levels[i];
+            boolean locked = !trusted && level != Room.ACCESS_VIEW;
+            LinearLayout c = new LinearLayout(this);
+            c.setOrientation(LinearLayout.HORIZONTAL);
+            c.setGravity(Gravity.CENTER_VERTICAL);
+            int pad = Ui.dp(this, 14);
+            c.setPadding(pad, pad, pad, pad);
+            TextView icon = Ui.text(this, locked ? "\uD83D\uDD12" : opts[i][0], 26, Ui.INK, false);
+            c.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 44), LinearLayout.LayoutParams.WRAP_CONTENT));
+            LinearLayout words = new LinearLayout(this);
+            words.setOrientation(LinearLayout.VERTICAL);
+            String title = opts[i][1] + (i == 0 && trusted ? "  \u00B7 " + Lang.t("Recommended") : "");
+            words.addView(Ui.text(this, title, 15, Ui.INK, true));
+            words.addView(Ui.text(this, locked ? Lang.t("Locked: {name} is not in your family circle.", name == null
+                    ? Lang.t("this person") : name) : opts[i][2], 12.5f, 0xFF5B5675, false));
+            c.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView tick = Ui.text(this, "", 20, Ui.VIOLET, true);
+            c.addView(tick);
+            ticks[i] = tick;
+            cards[i] = c;
+            if (locked) {
+                c.setAlpha(0.5f);
+            } else {
+                c.setOnClickListener(v -> {
+                    chosen[0] = level;
+                    paint.run();
+                    if (changed != null) changed.accept(level);
+                });
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Ui.dp(this, i == 0 ? 0 : 10);
+            box.addView(c, lp);
         }
-        box.addView(g);
-        if (!trusted) {
-            box.addView(Ui.text(this, Lang.t("This person is not in your circle, so they can only watch. To let them tap "
-                    + "and type, add them to your circle first."), 12, 0xFFB42318, true), Ui.wide(this, 6));
-        }
-        if (MeetingSession.onPhoneCall(this)) {
-            box.addView(callWarning(), Ui.wide(this, 8));
-        }
+        paint.run();
         return box;
+    }
+
+    // "Allow control this time" for someone outside the circle: needs the phone's own lock, never during a call.
+    private static final int REQUEST_TRUST_ONCE = 53;
+    private int trustFrom = -1;
+    private String trustName;
+    private boolean trustShareFirst;
+
+    private void askTrustOnce(int fromId, String name, boolean shareFirst) {
+        if (MeetingSession.onPhoneCall(this)) {
+            Toast.makeText(this, Lang.t("Hang up first"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Is {name} really family or someone you know?", name))
+                .setMessage(Lang.t("Only say yes if you know this person well and you asked them for help.\n\n\u26A0 If "
+                        + "someone called you and said they are from a bank, police, a courier, a phone company or the "
+                        + "government, say No. That is a scam.\n\nThis lasts only for this session."))
+                .setNegativeButton(Lang.t("No"), (d, w) -> {
+                    MeetingSession s = MeetingSession.current;
+                    if (s != null) s.refuseControl(fromId);
+                })
+                .setPositiveButton(Lang.t("Yes, I know them"), (d, w) -> {
+                    trustFrom = fromId;
+                    trustName = name;
+                    trustShareFirst = shareFirst;
+                    android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                    Intent i = km == null || !km.isDeviceSecure() ? null : km.createConfirmDeviceCredentialIntent(
+                            Lang.t("Allow control this time"), Lang.t("Use your fingerprint, PIN or pattern"));
+                    if (i == null) onActivityResult(REQUEST_TRUST_ONCE, RESULT_OK, null);
+                    else startActivityForResult(i, REQUEST_TRUST_ONCE);
+                })
+                .show();
+    }
+
+    /** The one window that asks "can {name} control this phone?", with the choice as three big cards. */
+    private void allowWindow(int fromId, String name, boolean shareFirst) {
+        MeetingSession s = MeetingSession.current;
+        if (s == null) return;
+        boolean trusted = s.trustedForControl();
+        byte[] chosen = {trusted ? Room.ACCESS_FULL : Room.ACCESS_VIEW};
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(this, 20);
+        box.setPadding(p, p, p, Ui.dp(this, 6));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView av = Ui.text(this, name == null || name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(), 22,
+                0xFFFFFFFF, true);
+        av.setGravity(Gravity.CENTER);
+        GradientDrawable ag = new GradientDrawable();
+        ag.setShape(GradientDrawable.OVAL);
+        ag.setColor(Ui.VIOLET);
+        av.setBackground(ag);
+        head.addView(av, new LinearLayout.LayoutParams(Ui.dp(this, 52), Ui.dp(this, 52)));
+        LinearLayout hw = new LinearLayout(this);
+        hw.setOrientation(LinearLayout.VERTICAL);
+        hw.setPadding(Ui.dp(this, 14), 0, 0, 0);
+        hw.addView(Ui.text(this, name, 20, Ui.INK, true));
+        hw.addView(Ui.text(this, Lang.t("wants to help you on this phone"), 14, 0xFF5B5675, false));
+        head.addView(hw);
+        box.addView(head);
+        TextView ask = Ui.text(this, Lang.t("Choose what {name} can do:", name), 15, Ui.INK, true);
+        box.addView(ask, Ui.wide(this, 18));
+        Button[] allowBtn = new Button[1];
+        View cards = accessCards(chosen, trusted, name, level -> {
+            if (allowBtn[0] != null) allowBtn[0].setTag(Lang.t(allowLabel(level)));
+        });
+        box.addView(cards, Ui.wide(this, 10));
+        AlertDialog[] dlg = new AlertDialog[1];
+        if (!trusted) {
+            TextView why = Ui.text(this, Lang.t("\uD83D\uDD12 For safety, people outside your family circle can only see "
+                    + "your screen."), 13, 0xFF8A4B00, true);
+            GradientDrawable wg = new GradientDrawable();
+            wg.setColor(0xFFFFF4E0);
+            wg.setCornerRadius(Ui.dp(this, 12));
+            why.setBackground(wg);
+            why.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+            box.addView(why, Ui.wide(this, 12));
+            Button once = Ui.button(this, Lang.t("{name} is family: allow control this time", name), false);
+            once.setAllCaps(false);
+            once.setOnClickListener(v -> {
+                if (dlg[0] != null) dlg[0].dismiss();
+                askTrustOnce(fromId, name, shareFirst);
+            });
+            box.addView(once, Ui.wide(this, 8));
+        }
+        if (MeetingSession.onPhoneCall(this)) box.addView(callWarning(), Ui.wide(this, 12));
+        String note = (shareFirst ? Lang.t("Next, Android asks to start sharing: tap Start now.") + "\n" : "")
+                + Lang.t("\u26A0 Allow only people you know. Banks, police, couriers and companies never ask for this. "
+                + "Banking, UPI and password screens stay hidden, and a red Stop bar stays on top.");
+        box.addView(Ui.text(this, note, 12, 0xFF6B6790, false), Ui.wide(this, 14));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        String label = Lang.t(shareFirst ? "Share and allow" : allowLabel(chosen[0]));
+        dlg[0] = new AlertDialog.Builder(this)
+                .setView(sv)
+                .setNegativeButton(Lang.t("Don't allow"), (x, w) -> {
+                    if (shareFirst) s.allowAfterShare = -1;
+                    s.refuseControl(fromId);
+                    backToTheirApp();
+                })
+                .setPositiveButton(label, (x, w) -> {
+                    if (shareFirst) {
+                        s.myAccess = chosen[0];
+                        s.allowAfterShare = fromId;
+                        toggleShare();
+                    } else {
+                        s.allowControl(fromId, chosen[0]);
+                        backToTheirApp();
+                    }
+                })
+                .setCancelable(false)
+                .show();
+        Button b = dlg[0].getButton(AlertDialog.BUTTON_POSITIVE);
+        if (!shareFirst) allowBtn[0] = b;
+        guardAllow(b, label, 3);
     }
 
     /** The call guard's message: shown while a phone call is going on. */
@@ -708,7 +853,8 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 long left = (readyAt - System.currentTimeMillis() + 999) / 1000;
                 boolean call = MeetingSession.onPhoneCall(MeetingActivity.this);
                 allow.setEnabled(!call && left <= 0);
-                allow.setText(call ? Lang.t("Hang up first") : left > 0 ? label + " (" + left + ")" : label);
+                String now = allow.getTag() instanceof String ? (String) allow.getTag() : label;
+                allow.setText(call ? Lang.t("Hang up first") : left > 0 ? now + " (" + left + ")" : now);
                 allow.postDelayed(this, 1000);
             }
         };
@@ -728,60 +874,12 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
 
     @Override
     public void askShareAndAllow(int fromId, String name) {
-        runOnUiThread(() -> {
-            MeetingSession s = MeetingSession.current;
-            if (s == null) return;
-            byte[] chosen = {Room.ACCESS_FULL};
-            AlertDialog sd = new AlertDialog.Builder(this)
-                    .setTitle(Lang.t("{name} wants to control this phone", name))
-                    .setMessage(Lang.t("Tap Share and allow. Android will ask once to start sharing: tap Start now. Then "
-                            + "{name} can see your screen and tap, swipe and type on it. A red bar with Stop stays on top.\n\n"
-                            + "\u26A0 Never allow someone who called you saying they are from a bank, police, a courier, a "
-                            + "phone company or the government. That is a scam.\n\nBanking, UPI and password screens stay "
-                            + "hidden from them.", name))
-                    .setView(accessPicker(chosen))
-                    .setNegativeButton(Lang.t("Don't allow"), (x, w) -> {
-                        s.allowAfterShare = -1;
-                        s.refuseControl(fromId);
-                        backToTheirApp();
-                    })
-                    .setPositiveButton(Lang.t("Share and allow"), (x, w) -> {
-                        s.myAccess = chosen[0];
-                        s.allowAfterShare = fromId;
-                        toggleShare();
-                    })
-                    .setCancelable(false)
-                    .show();
-            guardAllow(sd.getButton(AlertDialog.BUTTON_POSITIVE), Lang.t("Share and allow"), 3);
-        });
+        runOnUiThread(() -> allowWindow(fromId, name, true));
     }
 
     @Override
     public void askAllowControl(int fromId, String name) {
-        runOnUiThread(() -> {
-            MeetingSession s = MeetingSession.current;
-            if (s == null) return;
-            byte[] chosen = {Room.ACCESS_FULL};
-            AlertDialog d = new AlertDialog.Builder(this)
-                    .setTitle(Lang.t("{name} wants to control this phone", name))
-                    .setView(accessPicker(chosen))
-                    .setMessage(Lang.t("If you allow, {name} can see your screen and tap, swipe and type on it. A red bar with Stop "
-                            + "stays on top while they help.\n\n\u26A0 Never allow someone who called you saying they are "
-                            + "from a bank, police, a courier, a phone company or the government. That is a scam.\n\n"
-                            + "Banking, UPI and password screens stay hidden from them.", name))
-                    .setNegativeButton(Lang.t("Don't allow"), (x, w) -> {
-                        s.refuseControl(fromId);
-                        backToTheirApp();
-                    })
-                    .setPositiveButton(Lang.t("Allow"), (x, w) -> {
-                        s.allowControl(fromId, chosen[0]);
-                        backToTheirApp();
-                    })
-                    .setCancelable(false)
-                    .show();
-            // A short wait before Allow works, so nobody is rushed into it; never during a phone call.
-            guardAllow(d.getButton(AlertDialog.BUTTON_POSITIVE), Lang.t("Allow"), 3);
-        });
+        runOnUiThread(() -> allowWindow(fromId, name, false));
     }
 
     /** After the owner stopped control: was that person genuine? */
@@ -3371,6 +3469,19 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == MeetingTools.REQUEST_FILE) {
             if (resultCode == RESULT_OK && data != null) MeetingTools.onFilePicked(this, data.getData());
+            return;
+        }
+        if (requestCode == REQUEST_TRUST_ONCE) {
+            MeetingSession s = MeetingSession.current;
+            if (s != null && trustFrom >= 0) {
+                if (resultCode == RESULT_OK) {
+                    s.fleetTrusted = true; // this session only: ends when the meeting ends
+                    allowWindow(trustFrom, trustName, trustShareFirst);
+                } else {
+                    s.refuseControl(trustFrom);
+                }
+            }
+            trustFrom = -1;
             return;
         }
         if (requestCode == REQUEST_FLEET_TRUST) {
