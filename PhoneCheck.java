@@ -1,5 +1,7 @@
 package app.kindesk;
 
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -185,7 +187,38 @@ final class PhoneCheck {
                 Uri.parse("package:" + c.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) openAppPage(c);
     }
 
+    // ------------------------------------------------------------------ Google Play: prominent disclosure
+
+    static boolean accessibilityConsent(Context c) {
+        return c.getSharedPreferences("kindesk", Context.MODE_PRIVATE).getBoolean("a11y_consent", false);
+    }
+
+    /**
+     * Google Play requires this in-app explanation, and the person's "I agree", before anyone is sent to the
+     * Accessibility setting. Shown every time from here; the Settings page opens only after Agree.
+     */
+    static void disclosureThenOpen(Activity a) {
+        new AlertDialog.Builder(a)
+                .setTitle(Lang.t("Kindesk uses the Accessibility service"))
+                .setMessage(Lang.t("Kindesk uses Android's Accessibility Service API for one thing only: remote help, so a person you choose can help you use this phone.\n\nWHAT IT DOES\n• Performs the taps, swipes and typing of the helper you allowed.\n• Reads what kind of screen is open, only to find banking, UPI, payment and password screens and hide them from the helper.\n• Shows the red Stop bar over other apps.\n\nWHAT IT DOES NOT DO\n• It does not collect, save or send your screen content, messages or typing to Kindesk or anyone else.\n• It never works by itself: only while you share your screen and after you tap Allow. Never types into password boxes.\n\nYou can switch it off any time in Settings → Accessibility. Tap I agree to open that page."))
+                .setNegativeButton(Lang.t("No thanks"), null)
+                .setPositiveButton(Lang.t("I agree"), (d, w) -> {
+                    a.getSharedPreferences("kindesk", Context.MODE_PRIVATE).edit().putBoolean("a11y_consent", true)
+                            .apply();
+                    openAccessibilityNow(a);
+                })
+                .show();
+    }
+
     static void openAccessibility(Context c) {
+        if (c instanceof Activity && !accessibilityConsent(c)) {
+            disclosureThenOpen((Activity) c);
+            return;
+        }
+        openAccessibilityNow(c);
+    }
+
+    private static void openAccessibilityNow(Context c) {
         if (!tryStart(c, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) {
             openAppPage(c);
         }
