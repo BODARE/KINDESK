@@ -679,14 +679,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                     .setMessage((name != null ? Lang.t("{name} wants to help by controlling this phone.", name) + "\n\n" : "")
                             + steps + "\n\n" + Lang.t("You still tap Allow each time, and banking, UPI and password screens "
                             + "stay hidden."))
-                    .setPositiveButton(Lang.t("Open settings"), (d, w) -> {
-                        try {
-                            startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                        } catch (RuntimeException e) {
-                            Toast.makeText(this, "Open Settings \u2192 Accessibility \u2192 Kindesk remote help.",
-                                    Toast.LENGTH_LONG).show();
-                        }
-                    })
+                    .setPositiveButton(Lang.t("Open settings"), (d, w) -> PhoneCheck.openAccessibility(this))
                     .setNegativeButton(Lang.t("Not now"), (d, w) -> {
                         MeetingSession s = MeetingSession.current;
                         if (s != null && s.pendingControlFrom >= 0) s.refuseControl(s.pendingControlFrom);

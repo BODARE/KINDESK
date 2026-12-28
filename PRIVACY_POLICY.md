@@ -1,9 +1,15 @@
 # Kindesk – Privacy Policy
 
-Version 0.8 (test version: remote help on phones) · Last updated: 14 December 2026
+Version 1.0 · Last updated: 28 December 2026
 
-Kindesk lets one phone show its screen live to another phone, so that a person you trust can help you.
-We built it so that your data stays yours.
+Kindesk is published by **Trivon Group India Pvt Ltd** ("we"). Kindesk lets one phone or computer show its screen
+live to another, hold meetings, and let a person you trust help you. We built it so that your data stays yours.
+This policy covers the Kindesk apps for Android and Windows, the browser page and the Kindesk server.
+
+**In short:** screens, voices, cameras, chat and files are locked on your device and never stored by us. We do
+not sell data, show ads or use trackers. The only things our server keeps are: an optional locked account box,
+your plan, anonymous usage counts (you can switch these off), and short-lived locked Scam Radar alerts. AI
+features, which you choose to use, send their text or document to our AI provider to make the answer.
 
 ## 1. What is shared
 Only a live picture of your screen, and only after you tap **Start sharing** and then Android's own
@@ -22,8 +28,9 @@ cannot join, and cannot read anything it might capture from the network.
   along data that is already locked with the room code. It never receives the code (only a one-way "room
   number" made from it), so it cannot see screens, cameras or voices, and cannot send control commands.
   It stores nothing and keeps no recordings.
-- The app contains **no third-party libraries, no analytics, no ads and no trackers**. No data goes to any
-  other company.
+- The app contains **no third-party libraries, no advertising, no ads SDKs and no trackers**. We never sell data
+  or use it for ads. The only other company that can receive anything is our AI provider, and only when you use an
+  AI feature (section 4b).
 
 ## 4. What is stored
 Screens, cameras, voices and chat text are **never stored**: each picture is shown and then discarded.
@@ -48,6 +55,38 @@ You do not need an account. If you sign in, your schedule and history stay the s
 - **Delete my account** (in the app, needs your password) removes the account and its locked box from the server.
 The viewer's screen blocks screenshots and recent-apps previews of the shared picture.
 App backup is switched off.
+
+## 4b. AI features (only when you use them)
+Kindesk's AI tools (AI minutes, Ask AI, translated captions and the document reader) are optional. When you use
+one, the text it needs (meeting-note text, your question, the caption to translate) or the document you picked
+is sent over an encrypted connection to the Kindesk server, which passes it to our AI provider,
+**Sarvam AI** (India), to make the answer. The answer comes back to you. Kindesk does not store this text, the
+document or the answer on its server; it only counts how many AI credits were used. AI answers can be wrong:
+check names, numbers and anything important.
+
+## 4c. Usage counts and problem reports ("Help improve Kindesk")
+To find bugs and to know which phones need fixes, the app sends counts to the Kindesk server when it opens:
+- a **random app id** (made on your device, not your name, number, email or Google id);
+- the app version, Android or Windows version, phone brand and model, app language and your plan;
+- how many times features were used (for example "chat 3", "meeting 25 minutes"), and how remote help went on
+  this phone (asked, worked, refused, switch off, stopped by the phone's battery saver, private screen).
+
+These are **counts only**: never what was said, shown, typed or sent, never who you met, never room codes,
+contacts or location. If you have an account, your plan is linked to your account number. Switch this off any
+time in **Profile → Help improve Kindesk**; counts collected before stay as totals. On our current server these
+counts are deleted whenever the server restarts; on a paid server they are kept for up to 24 months.
+
+## 4d. Scam Radar family alerts
+If you turn on Scam Radar, a warning (for example "someone asked to control this phone during a call") can be sent
+to people in your Kindesk circle. The alert is locked on your phone with your circle's private code, so the
+server cannot read it or tell whom it is for. It waits on the server for at most 24 hours, and is deleted as soon
+as it is picked up.
+
+## 4e. Plans and payments
+Your plan (Free, Care, Pro, Institution), its end date and your AI credits are stored on the server with your app
+id or account number. When paid plans open in the app, payments will be made through **Google Play** (and its
+payment options). We will not see your card or UPI details. For an Institution plan bought directly from us, we
+keep the organisation name, contact email and the invoice, as Indian tax law requires.
 
 ## 5. What is never touched
 Your files, photos, contacts, messages, SMS/OTPs, call logs and location.
@@ -87,6 +126,8 @@ The app does not ask for these permissions. The microphone and camera are used o
 | Microphone (meetings only) | To send your voice while your Mic button is on |
 | Camera (meetings only) | To send your camera picture while your Camera button is on |
 | Run at startup | So reminders for scheduled meetings still work after the phone restarts |
+| Kindesk remote help (Accessibility service, optional) | Only for remote help: see section 7 |
+| Run in background (foreground service) | To keep screen sharing, the microphone and camera running during a meeting or help, always with a notification |
 
 ## 7. Remote control (remote help)
 A phone or a Windows computer can be controlled only after its owner taps **Allow**, only by the one person
@@ -112,5 +153,24 @@ only watch: they cannot point at or control your screen.
 Only share your code with someone you know and trust. Never share it with a caller who says they are
 from a bank, the police, a telecom company or a government office.
 
-## 10. Contact
-[Your name / email for privacy questions]
+## 10. Children
+Kindesk is not made for children under 13. Children may use it in a class run by their school or with a parent.
+We do not knowingly collect any personal information from children.
+
+## 11. Deleting your data
+- **On your device:** Profile → Delete everything on this phone, or uninstall the app.
+- **Your account:** in the app, Profile → Delete my account, or on the web at
+  https://kindesk.onrender.com/delete-account. This removes your account and its locked box from the server at once.
+- **Usage counts:** switch off Help improve Kindesk. To remove past counts for your app id, write to us.
+
+## 12. Security
+All screens, voices, cameras, chat and files are locked with AES-GCM before they leave your device. Connections to
+the server use HTTPS. Account passwords never leave your device. No system is perfect: if we learn of a breach that
+affects you, we will tell you and the authorities as Indian law requires.
+
+## 13. Changes
+If we change this policy, the new version and date appear here and in the app before the change takes effect.
+
+## 14. Contact and grievance officer
+Trivon Group India Pvt Ltd · Email: the support email shown on the Kindesk Play Store listing. As required by Indian law, our Grievance Officer will reply within 30 days. To report fraud in India,
+call **1930** or visit **cybercrime.gov.in**.
