@@ -498,27 +498,9 @@ public class MainActivity extends Activity {
         return wrap;
     }
 
-    /** Google Play needs this plain explanation before sending people to the Accessibility setting. */
+    /** Google Play needs this plain explanation, and an "I agree", before sending people to the Accessibility setting. */
     private void explainRemoteHelp() {
-        new AlertDialog.Builder(this)
-                .setTitle(Lang.t("Remote help switch"))
-                .setMessage(Lang.t("Kindesk uses Android's Accessibility service only for remote help:\n\n"
-                        + "• To do the taps, swipes and typing of a helper you allowed.\n"
-                        + "• To notice banking, UPI and password screens so they are hidden from the helper.\n\n"
-                        + "It works only while you share your screen and after you tap Allow. Kindesk does not save or send "
-                        + "what is on your screen anywhere else, and never types into password boxes.\n\n"
-                        + "Next: tap Open settings → Installed apps (or Downloaded apps) → Kindesk remote help → switch on, "
-                        + "then come back."))
-                .setNegativeButton(Lang.t("Not now"), null)
-                .setPositiveButton(Lang.t("Open settings"), (d, w) -> {
-                    try {
-                        startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                    } catch (RuntimeException e) {
-                        Toast.makeText(this, Lang.t("Open Settings → Accessibility → Kindesk remote help."),
-                                Toast.LENGTH_LONG).show();
-                    }
-                })
-                .show();
+        PhoneCheck.disclosureThenOpen(this);
     }
 
     @Override
@@ -972,7 +954,7 @@ public class MainActivity extends Activity {
         col.addView(Ui.text(this, Lang.t("1 AI minutes = 10 credits · 1 question = 3 · 1 translated caption = 1"), 12,
                 Ui.MUTED, false), Ui.wide(this, 10));
         Button pay = bigButton(Plans.launch(this) ? Lang.t("Payments open after the launch offer")
-                : Lang.t("Pay with UPI (coming soon)"), Ui.SOFT, Ui.VIOLET);
+                : Lang.t("Payments open soon"), Ui.SOFT, Ui.VIOLET);
         pay.setOnClickListener(v -> {
             prefs().edit().putBoolean("want_payments", true).apply();
             Toast.makeText(this, Lang.t("We'll tell you when payments open. Until then, enjoy everything free."),
