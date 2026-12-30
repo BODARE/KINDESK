@@ -608,6 +608,37 @@ public class MainActivity extends Activity {
         }
         col.addView(card, clp);
 
+        // A session kept running in the background: always visible, one tap to return or end it.
+        MeetingSession running = MeetingSession.current;
+        if (running != null) {
+            LinearLayout rb = new LinearLayout(this);
+            rb.setOrientation(LinearLayout.HORIZONTAL);
+            rb.setGravity(Gravity.CENTER_VERTICAL);
+            rb.setBackground(round(Ui.LIME, 18));
+            rb.setPadding(dp(16), dp(10), dp(10), dp(10));
+            String what = running.mode == null || running.mode.isEmpty() ? Lang.t("Session") : Lang.t(running.mode);
+            rb.addView(Ui.text(this, "\u25CF " + Lang.t("{name} is running", what), 15, 0xFF000000, true), weight());
+            Button back = bigButton(Lang.t("Return"), 0xFF14112E, WHITE);
+            back.setTextSize(13);
+            back.setOnClickListener(v -> startActivity(new Intent(this, MeetingActivity.class)));
+            rb.addView(back);
+            Button end = bigButton(Lang.t("End"), 0xFFE5484D, WHITE);
+            end.setTextSize(13);
+            end.setOnClickListener(v -> {
+                MeetingSession s = MeetingSession.current;
+                if (s != null) s.leave();
+                showHome();
+            });
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            elp.leftMargin = dp(6);
+            rb.addView(end, elp);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.setMargins(dp(18), dp(14), dp(18), 0);
+            col.addView(rb, rlp);
+        }
+
         // Four simple tiles
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);

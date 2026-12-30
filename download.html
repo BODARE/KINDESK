@@ -70,7 +70,7 @@ a{color:var(--violet)}
       <a class="btn soft" href="/dl/windows-zip">No-install zip</a></div>
     <div class="card"><div class="ico">🖥️</div><h3>Mac</h3><p class="sys">macOS 12 or newer</p>
       <a class="btn primary" href="/dl/mac-arm">Mac with Apple chip (M1–M4)</a>
-      <a class="btn soft" href="/dl/mac-intel">Mac with Intel chip</a></div>
+      <a class="btn soft" href="/web">Intel Mac: use the browser version</a></div>
     <div class="card"><div class="ico">🌐</div><h3>Any browser</h3><p class="sys">Chrome, Edge, Safari, Firefox</p>
       <a class="btn primary" href="/web">Open Kindesk in the browser</a></div>
   </div>
@@ -109,7 +109,7 @@ a{color:var(--violet)}
   if(/Android/i.test(ua)){b.textContent="Download for Android";b.href=base+"android";d="dAndroid";}
   else if(/iPhone|iPad|iPod/i.test(ua)){t.textContent="Kindesk on iPhone and iPad";x.textContent="The iPhone app is coming. Join meetings in Safari now.";b.textContent="Open in Safari";b.href="/web";}
   else if(/Win/i.test(p)||/Windows/i.test(ua)){b.textContent="Download for Windows";b.href=base+"windows";d="dWindows";}
-  else if(/Mac/i.test(p)||/Macintosh/i.test(ua)){b.textContent="Download for Mac (Apple chip)";b.href=base+"mac-arm";x.textContent="Older Mac with an Intel chip? Use the Intel download below.";d="dMac";}
+  else if(/Mac/i.test(p)||/Macintosh/i.test(ua)){b.textContent="Download for Mac (Apple chip)";b.href=base+"mac-arm";x.textContent="Older Mac with an Intel chip? Use Kindesk in the browser (button below).";d="dMac";}
   if(d){document.getElementById(d).open=true;}
 })();
 </script>

@@ -250,8 +250,6 @@ jobs:
         include:
           - os: macos-latest      # Apple silicon (M1 and newer)
             arch: AppleSilicon
-          - os: macos-13          # Intel Macs
-            arch: Intel
     runs-on: ${{ matrix.os }}
     continue-on-error: true
     steps:
@@ -281,9 +279,9 @@ jobs:
             --add-modules java.desktop,java.prefs,jdk.crypto.ec \
             --jlink-options "--strip-debug --no-header-files --no-man-pages"
           PL=desk/out/Kindesk.app/Contents/Info.plist
-          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Kindesk uses the microphone only in meetings, while your Mic button is on.'" $PL
-          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Kindesk uses the camera only in meetings, while your Camera button is on.'" $PL
-          /usr/libexec/PlistBuddy -c "Add :NSAppleEventsUsageDescription string 'Kindesk opens System Settings pages for you.'" $PL
+          /usr/libexec/PlistBuddy -c "Set :NSMicrophoneUsageDescription 'Kindesk uses the microphone only in meetings, while your Mic button is on.'" $PL 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Kindesk uses the microphone only in meetings, while your Mic button is on.'" $PL
+          /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 'Kindesk uses the camera only in meetings, while your Camera button is on.'" $PL 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Kindesk uses the camera only in meetings, while your Camera button is on.'" $PL
+          /usr/libexec/PlistBuddy -c "Set :NSAppleEventsUsageDescription 'Kindesk opens System Settings pages for you.'" $PL 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :NSAppleEventsUsageDescription string 'Kindesk opens System Settings pages for you.'" $PL
           codesign --force --deep -s - desk/out/Kindesk.app
           jpackage --type dmg --name Kindesk --app-image desk/out/Kindesk.app --dest desk/dmg \
             --app-version 1.0.${{ github.run_number }} --vendor "Trivon Group India Pvt Ltd"

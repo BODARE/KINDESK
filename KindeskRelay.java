@@ -489,7 +489,7 @@ public final class KindeskRelay {
             + "<svg class=\"logo\" viewBox=\"0 0 200 200\" aria-label=\"Kindesk\"><rect width=\"200\" height=\"200\" rx=\"45\" fill=\"#7E3BED\"/>"
             + "<g stroke=\"#FFFFFF\" stroke-width=\"22\" stroke-linecap=\"round\" fill=\"none\">"
             + "<line x1=\"68\" y1=\"36\" x2=\"68\" y2=\"114\"/><line x1=\"68\" y1=\"106\" x2=\"136\" y2=\"36\"/>"
-            + "<line x1=\"79\" y1=\"83\" x2=\"136\" y2=\"154\"/></g><circle cx=\"68\" cy=\"150\" r=\"13\" fill=\"#FFFFFF\"/></svg>"
+            + "<line x1=\"79\" y1=\"83\" x2=\"136\" y2=\"154\"/></g><circle cx=\"68\" cy=\"150\" r=\"13\" fill=\"#C6FF34\"/></svg>"
             + "<h1>Join the meeting</h1><p>You have been invited to a Kindesk meeting.</p>"
             + "<div class=\"code\" id=\"code\">\u2014</div>"
             + "<a class=\"btn primary\" id=\"open\" href=\"#\">Open in Kindesk app</a>"

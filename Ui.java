@@ -47,6 +47,13 @@ final class Ui {
                 int ln = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
                 wic.setSystemBarsAppearance((dark ? 0 : ls) | (darkBottom ? 0 : ln), ls | ln);
             }
+        } else {
+            // Android 8-10: dark status and navigation icons on light bars, so Back and Home stay visible.
+            int f = decor.getSystemUiVisibility()
+                    & ~(android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            if (!dark) f |= android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (!darkBottom) f |= android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            decor.setSystemUiVisibility(f);
         }
         final int top = barColor;
         final int bottom = bottomColor;

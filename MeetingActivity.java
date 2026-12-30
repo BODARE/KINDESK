@@ -191,10 +191,41 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         }
         // Another home-screen module was tapped while a session is running: do not just
         // show the old screen again, ask to leave it so the new module can start.
-        if (pendingGetHelp || pendingShareScreen || pendingViewPhone || pendingViewCode != null || pendingNew || pendingFleet) {
-            MeetingSession s = MeetingSession.current;
-            s.ui = this;
-            new AlertDialog.Builder(this)
+        if (askedForOtherModule()) {
+            askLeaveForModule();
+        } else {
+            showMeeting();
+        }
+    }
+
+    /** A home-screen module was tapped (it set one of the pending flags). */
+    private boolean askedForOtherModule() {
+        return pendingGetHelp || pendingShareScreen || pendingViewPhone || pendingViewCode != null || pendingNew
+                || pendingFleet || pendingStart != null;
+    }
+
+    private AlertDialog switchDialog;
+
+    /** A session is still running and another module was opened: leave it, or go back to it. Never just show the old one. */
+    private void askLeaveForModule() {
+        if (switchDialog != null && switchDialog.isShowing()) return;
+        MeetingSession s = MeetingSession.current;
+        if (s == null) {
+            showSetup();
+            return;
+        }
+        s.ui = this;
+        if (s.people.size() <= 1 && s.controlledBy < 0 && s.controlling.isEmpty()) {
+            // Nobody else is in it (for example still waiting for a helper): end it quietly and open the new module.
+            s.ui = null;
+            s.leave();
+            focusId = -1;
+            panel = null;
+            showSetup();
+            return;
+        }
+        showMeeting();
+        switchDialog = new AlertDialog.Builder(this)
                     .setTitle(Lang.t("You are already in a session"))
                     .setMessage(Lang.t("Leave the current session to open this?"))
                     .setPositiveButton(Lang.t("Leave and open"), (d, w) -> {
@@ -212,13 +243,11 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                         pendingNew = false;
                         pendingFleet = false;
                         pendingHelpCode = null;
+                        pendingStart = null;
                         showMeeting();
                     })
                     .setCancelable(false)
                     .show();
-        } else {
-            showMeeting();
-        }
     }
 
     /** A tapped invite link (kindesk://join?code=…&server=…) fills in the code and the server. */
@@ -281,7 +310,9 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
     protected void onStart() {
         super.onStart();
         MeetingSession s = MeetingSession.current;
-        if (s != null) {
+        if (s != null && askedForOtherModule()) {
+            askLeaveForModule(); // opened from another module while an old session runs in the background
+        } else if (s != null) {
             s.ui = this;
             showMeeting();
         } else {
@@ -307,7 +338,29 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             showMeeting();
             return;
         }
-        super.onBackPressed(); // the meeting keeps running; reopen it from the home screen
+        MeetingSession s = MeetingSession.current;
+        if (s == null) {
+            super.onBackPressed();
+            return;
+        }
+        if (s.people.size() <= 1 && s.controlledBy < 0 && s.controlling.isEmpty()) {
+            // Alone in it (waiting, or everyone left): Back simply ends it, so the next module opens cleanly.
+            s.ui = null;
+            s.leave();
+            super.onBackPressed();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(Lang.t("Leave this session?"))
+                .setMessage(Lang.t("You can leave now, or keep it running and come back from the home screen."))
+                .setPositiveButton(Lang.t("Leave"), (d, w) -> {
+                    s.ui = null;
+                    s.leave();
+                    finish();
+                })
+                .setNeutralButton(Lang.t("Keep running"), (d, w) -> finish())
+                .setNegativeButton(Lang.t("Cancel"), null)
+                .show();
     }
 
     private SharedPreferences prefs() {
