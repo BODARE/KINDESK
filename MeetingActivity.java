@@ -396,11 +396,11 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         LinearLayout safe = new LinearLayout(this);
         safe.setOrientation(LinearLayout.VERTICAL);
         android.graphics.drawable.GradientDrawable sb = new android.graphics.drawable.GradientDrawable();
-        sb.setColor(0xFFE8FAF8);
+        sb.setColor(0xFFF4F0FF);
         sb.setCornerRadius(Ui.dp(this, 18));
         safe.setBackground(sb);
         safe.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
-        safe.addView(Ui.text(this, Lang.t("Private by design"), 15, 0xFF0B5F55, true));
+        safe.addView(Ui.text(this, Lang.t("Private by design"), 15, 0xFF5B21B6, true));
         safe.addView(Ui.text(this, "Screens, cameras and voices are locked with the meeting code. The Kindesk "
                 + "server only passes along locked data and never sees the code. Nothing is saved.", 13,
                 0xFF2B5751, false), Ui.wide(this, 2));
@@ -1306,7 +1306,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         card.addView(codeRow);
         LinearLayout counts = new LinearLayout(this);
         counts.setPadding(0, Ui.dp(this, 14), 0, 0);
-        int[][] cs = {{phones.size(), Ui.INK}, {allowed, 0xFF0E8F84}, {asked, 0xFFB85F06}, {notYet, 0xFF8A86A3}};
+        int[][] cs = {{phones.size(), Ui.INK}, {allowed, 0xFF7E3BED}, {asked, 0xFFB85F06}, {notYet, 0xFF8A86A3}};
         String[] cl = {Lang.t("Joined"), Lang.t("Allowed"), Lang.t("Asked"), Lang.t("Not yet")};
         for (int i = 0; i < 4; i++) {
             LinearLayout c = new LinearLayout(this);
@@ -1397,7 +1397,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
                 int missed = s.fleetMiss.size();
                 acts.addView(Ui.text(this, Lang.t("Last") + ": " + s.lastFleetAction + (missed > 0
                         ? " · " + Lang.t("not found on {name} phones", String.valueOf(missed)) : " · \u2713"), 12,
-                        missed > 0 ? 0xFFB42318 : 0xFF0B6B62, true), Ui.wide(this, 2));
+                        missed > 0 ? 0xFFB42318 : 0xFF5B21B6, true), Ui.wide(this, 2));
             }
             String[] an = {Lang.t("Tap a button"), Lang.t("Open an app"), Lang.t("Open a link"), Lang.t("Type"),
                     Lang.t("Home"), Lang.t("Back")};
@@ -1672,7 +1672,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         if (on) {
             Byte a = s.accessTo.get(p.id);
             state = chip(a == null || a == Room.ACCESS_FULL ? "✓ " + Lang.t("Allowed")
-                    : Lang.t(MeetingSession.accessName(a)), 0xFFDDF6F3, 0xFF0B6B62);
+                    : Lang.t(MeetingSession.accessName(a)), Ui.LIME, 0xFF000000);
         } else if (s.askedControl.contains(p.id)) {
             state = chip(Lang.t("Asked…"), 0xFFFCEBD9, 0xFF8A4705);
         } else {
@@ -1727,7 +1727,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         card.setElevation(Ui.dp(this, 6));
         if (s.controlledBy >= 0) {
             card.addView(Ui.text(this, Lang.t("{name} is controlling this phone", s.controlledByName == null ? boss
-                    : s.controlledByName), 18, 0xFF0B6B62, true));
+                    : s.controlledByName), 18, 0xFF5B21B6, true));
             card.addView(Ui.text(this, Lang.t("Access") + ": " + Lang.t(MeetingSession.accessName(s.myAccess)), 14,
                     Ui.MUTED, false), Ui.wide(this, 4));
             LinearLayout br = new LinearLayout(this);
@@ -1781,7 +1781,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
             trust.addView(tb, Ui.wide(this, 10));
             col.addView(trust, Ui.wide(this, 12));
         } else if (s.fleetTrusted) {
-            col.addView(Ui.text(this, "\u2713 " + Lang.t("You trusted this Fleet for this session."), 13, 0xFF0B6B62, true),
+            col.addView(Ui.text(this, "\u2713 " + Lang.t("You trusted this Fleet for this session."), 13, 0xFF5B21B6, true),
                     Ui.wide(this, 12));
         }
         page.addView(col);
@@ -2059,7 +2059,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         LinearLayout safe = new LinearLayout(this);
         safe.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable sg = new GradientDrawable();
-        sg.setColor(0xFFE8FAF8);
+        sg.setColor(0xFFF4F0FF);
         sg.setCornerRadius(Ui.dp(this, 18));
         safe.setBackground(sg);
         safe.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
@@ -3369,7 +3369,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        TextView dot = Ui.text(this, problem ? "\u25CF" : "\u2713", 15, problem ? 0xFFD92D20 : 0xFF0E8F84, true);
+        TextView dot = Ui.text(this, problem ? "\u25CF" : "\u2713", 15, problem ? 0xFFD92D20 : 0xFF7E3BED, true);
         r.addView(dot, new LinearLayout.LayoutParams(Ui.dp(this, 24), LinearLayout.LayoutParams.WRAP_CONTENT));
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);

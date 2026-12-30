@@ -369,7 +369,7 @@ final class DeskHome extends JFrame {
         if (sel != null) {
             final Person who = sel;
             card.add(left(DeskApp.label(who.name, Font.BOLD, 20, INK)));
-            card.add(left(DeskApp.label("In your circle", Font.BOLD, 13, new Color(0x13865E))));
+            card.add(left(DeskApp.label("In your circle", Font.BOLD, 13, new Color(0x7E3BED))));
             card.add(Box.createVerticalStrut(16));
             JButton h = wide(DeskApp.button("Help " + who.name, VIOLET, WHITE), 46);
             h.addActionListener(e -> helpPerson(who));
@@ -410,15 +410,15 @@ final class DeskHome extends JFrame {
         tiles.add(tile("New meeting", "Up to 300 people", new Color(0xECE4FC), VIOLET, this::newMeeting));
         tiles.add(tile("Share & See", "Show your screen, or see someone's with a code", new Color(0xFCEBD9),
                 new Color(0xB85F06), this::shareAndSee, "Share this PC"));
-        tiles.add(tile("Schedule", "Plan a meeting, get reminders", new Color(0xDDF6F3), new Color(0x0E8F84),
+        tiles.add(tile("Schedule", "Plan a meeting, get reminders", new Color(0xF1EBFE), new Color(0x7E3BED),
                 () -> DeskPlanner.open(this)));
         main.add(tiles);
         main.add(Box.createVerticalStrut(20));
 
-        Round safe = new Round(new Color(0xE8FAF8), 20);
+        Round safe = new Round(new Color(0xF4F0FF), 20);
         safe.setLayout(new BorderLayout());
         safe.setBorder(new EmptyBorder(16, 20, 16, 20));
-        safe.add(new JLabel("<html><b style='color:#0B5F55'>Safe by design.</b> <span style='color:#2B5751'>"
+        safe.add(new JLabel("<html><b style='color:#5B21B6'>✓ Safe by design.</b> <span style='color:#4B4766'>"
                 + "Nothing happens until the other person clicks Allow. Banking and UPI screens stay hidden. "
                 + "Your circle's codes stay only on your devices.</span></html>"));
         safe.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
