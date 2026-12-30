@@ -42,11 +42,11 @@ import javax.swing.border.EmptyBorder;
  */
 public final class DeskApp {
 
-    static final Color VIOLET = new Color(0x6B2BE0);
-    static final Color TEAL = new Color(0x13C2B3);
+    static final Color VIOLET = new Color(0x7E3BED);
+    static final Color TEAL = new Color(0xC6FF34); // lime accent, dark text on it, never on white
     static final Color INK = new Color(0x14112E);
     static final Color INK_2 = new Color(0x1D1942);
-    static final Color PAPER = new Color(0xF7F6FB);
+    static final Color PAPER = new Color(0xFFFFFF);
     static final Color SOFT = new Color(0xECEAF6);
     static final Color MUTED = new Color(0x4B4766);
     static final Color RED = new Color(0xD93A3A);

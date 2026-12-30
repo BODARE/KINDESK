@@ -116,6 +116,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
     private final JButton handButton = DeskApp.button("Raise hand", DeskApp.INK_2, DeskApp.PAPER);
     private final JButton reactButton = DeskApp.button("React", DeskApp.INK_2, DeskApp.PAPER);
     private final JButton viewButton = DeskApp.button("View: Gallery", DeskApp.INK_2, DeskApp.PAPER);
+    private final JButton aiButton = DeskApp.button("AI", DeskApp.INK_2, DeskApp.PAPER);
     private final JButton boardButton = DeskApp.button("Whiteboard", DeskApp.INK_2, DeskApp.PAPER);
     private final JButton pollButton = DeskApp.button("Poll", DeskApp.INK_2, DeskApp.PAPER);
     private final JButton fullButton = DeskApp.button("Full screen", DeskApp.INK_2, DeskApp.PAPER);
@@ -294,6 +295,11 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         handButton.addActionListener(e -> toggleHand());
         reactButton.addActionListener(e -> showReactMenu(reactButton));
         viewButton.addActionListener(e -> showViewMenu(viewButton));
+        aiButton.setToolTipText("AI minutes and questions about this meeting");
+        aiButton.addActionListener(e -> {
+            MeetingLog l = log;
+            DeskAi.meetingMenu(this, l == null ? null : l.notesText());
+        });
         boardButton.addActionListener(e -> openBoard());
         pollButton.addActionListener(e -> pollPressed());
         fullButton.addActionListener(e -> toggleFullScreen());
@@ -318,6 +324,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         row1.add(reactButton);
         row1.add(fileButton);
         row2.add(viewButton);
+        row2.add(aiButton);
         row2.add(boardButton);
         row2.add(pollButton);
         row2.add(captionsButton);
