@@ -262,7 +262,7 @@ public class MainActivity extends Activity {
 
         LinearLayout trust = new LinearLayout(this);
         trust.setGravity(Gravity.CENTER);
-        trust.addView(new Icon(this, Icon.SHIELD, 0xFF0E8F84), new LinearLayout.LayoutParams(dp(16), dp(16)));
+        trust.addView(new Icon(this, Icon.SHIELD, 0xFF7E3BED), new LinearLayout.LayoutParams(dp(16), dp(16)));
         TextView tt = Ui.text(this, Lang.t("Your password never leaves this phone."), 12, Ui.MUTED, false);
         tt.setPadding(dp(6), 0, 0, 0);
         trust.addView(tt);
@@ -472,8 +472,8 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout ic = new FrameLayout(this);
-        ic.setBackground(round(on ? 0xFFDDF6F3 : 0xFFECE4FC, 12));
-        ic.addView(new Icon(this, icon, on ? 0xFF0E8F84 : Ui.VIOLET), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        ic.setBackground(round(on ? 0xFFF1EBFE : 0xFFECE4FC, 12));
+        ic.addView(new Icon(this, icon, on ? 0xFF7E3BED : Ui.VIOLET), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
         row.addView(ic, new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
@@ -482,9 +482,9 @@ public class MainActivity extends Activity {
         txt.addView(Ui.text(this, sub, 12, Ui.MUTED, false), Ui.wide(this, 2));
         row.addView(txt, weight());
         if (on) {
-            TextView ok = Ui.centered(this, "✓ " + Lang.t("On"), 13, 0xFF0E8F84, true);
+            TextView ok = Ui.centered(this, "✓ " + Lang.t("On"), 13, 0xFF000000, true);
             ok.setPadding(dp(10), dp(6), dp(10), dp(6));
-            ok.setBackground(round(0xFFDDF6F3, 99));
+            ok.setBackground(round(Ui.LIME, 99));
             row.addView(ok);
         } else {
             Button b = bigButton(action, Ui.VIOLET, WHITE);
@@ -585,7 +585,7 @@ public class MainActivity extends Activity {
             pt.setOrientation(LinearLayout.VERTICAL);
             pt.setPadding(dp(12), 0, 0, 0);
             pt.addView(Ui.text(this, who.name, 17, Ui.INK, true));
-            pt.addView(Ui.text(this, Lang.t("In your circle"), 12, 0xFF13865E, true));
+            pt.addView(Ui.text(this, Lang.t("In your circle"), 12, 0xFF7E3BED, true));
             pr.addView(pt, weight());
             card.addView(pr);
             LinearLayout br = new LinearLayout(this);
@@ -618,7 +618,7 @@ public class MainActivity extends Activity {
         r1.addView(tile(Icon.SHARE, 0xFFB85F06, 0xFFFCEBD9, Lang.t("Share & See"), v -> showShareAndSee()), half(false));
         grid.addView(r1);
         LinearLayout r2 = new LinearLayout(this);
-        r2.addView(tile(Icon.HELP, 0xFF0B6B62, 0xFFDDF6F3, Lang.t("Remote help"), v -> showRemoteHelp()), half(true));
+        r2.addView(tile(Icon.HELP, 0xFF5B21B6, 0xFFF1EBFE, Lang.t("Remote help"), v -> showRemoteHelp()), half(true));
         r2.addView(tile(Icon.PEOPLE, 0xFF1F55B5, 0xFFE0EAFB, Lang.t("Kindesk Fleet"),
                 v -> startActivity(new Intent(this, MeetingActivity.class).putExtra(MeetingActivity.EXTRA_FLEET, true))),
                 half(false));
@@ -908,8 +908,8 @@ public class MainActivity extends Activity {
         col.setPadding(dp(16), dp(12), dp(16), dp(28));
         if (Plans.launch(this)) {
             TextView offer = Ui.text(this, Lang.t("Launch offer: every Premium tool is free until {name}. No payment needed now.",
-                    Plans.freeUntil(this)), 14, 0xFF0B6B62, true);
-            offer.setBackground(round(0xFFDDF6F3, 16));
+                    Plans.freeUntil(this)), 14, 0xFF5B21B6, true);
+            offer.setBackground(round(0xFFF1EBFE, 16));
             offer.setPadding(dp(14), dp(12), dp(14), dp(12));
             col.addView(offer);
         }
@@ -984,7 +984,7 @@ public class MainActivity extends Activity {
         top.addView(Ui.text(this, Lang.t(name), 17, Ui.INK, true), weight());
         top.addView(Ui.text(this, price, 15, Ui.VIOLET, true));
         c.addView(top);
-        if (current) c.addView(Ui.text(this, "\u2713 " + Lang.t("Your plan"), 12, 0xFF0B6B62, true), Ui.wide(this, 2));
+        if (current) c.addView(Ui.text(this, "\u2713 " + Lang.t("Your plan"), 12, 0xFF5B21B6, true), Ui.wide(this, 2));
         for (String it : items) {
             c.addView(Ui.text(this, "•  " + Lang.t(it), 13, Ui.INK, false), Ui.wide(this, 4));
         }
@@ -1002,7 +1002,7 @@ public class MainActivity extends Activity {
                 : !t.ready ? Lang.t("Coming soon") + " · " + Lang.t(t.plan)
                 : Plans.launch(this) ? Lang.t("Premium · free in the launch offer")
                 : Plans.premium(this) ? Lang.t("Included in your plan") : Lang.t("Premium") + " · " + Lang.t(t.plan);
-        TextView price = Ui.text(this, label, 11, !t.ready ? 0xFF8A4705 : t.premium ? Ui.VIOLET : 0xFF0B6B62, true);
+        TextView price = Ui.text(this, label, 11, !t.ready ? 0xFF8A4705 : t.premium ? Ui.VIOLET : 0xFF5B21B6, true);
         txt.addView(price, Ui.wide(this, 2));
         top.addView(txt, weight());
         if (!t.ready) {
@@ -1017,7 +1017,7 @@ public class MainActivity extends Activity {
             });
             top.addView(want);
         } else if (Tools.CALL_GUARD.equals(t.id) || Tools.NOTES.equals(t.id)) {
-            top.addView(Ui.text(this, "\u2713 " + Lang.t("Always on"), 13, 0xFF0B6B62, true));
+            top.addView(Ui.text(this, "\u2713 " + Lang.t("Always on"), 13, 0xFF5B21B6, true));
         } else if (t.premium && !Plans.premium(this)) {
             Button up = Ui.button(this, Lang.t("Upgrade"), true);
             up.setTextSize(12);
@@ -1095,7 +1095,7 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(18), dp(6), dp(18), dp(4));
         final AlertDialog[] dialog = new AlertDialog[1];
-        box.addView(choiceCard(Icon.HELP, 0xFF0B6B62, 0xFFDDF6F3, Lang.t("Get help on this phone"),
+        box.addView(choiceCard(Icon.HELP, 0xFF5B21B6, 0xFFF1EBFE, Lang.t("Get help on this phone"),
                 Lang.t("Someone you trust sees your screen and can tap on it, only after you tap Allow."), v -> {
                     dialog[0].dismiss();
                     int n = PhoneCheck.problems(this);
