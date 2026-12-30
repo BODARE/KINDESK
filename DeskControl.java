@@ -7,6 +7,7 @@ import java.awt.Font;
 import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -108,16 +109,167 @@ final class DeskControl {
                     }
                     heldKeys.remove(in.code);
                     break;
+                case Room.IN_CHAR:
+                    typeChar(in.code); // a phone helper types characters, not keys
+                    break;
+                case Room.IN_GLOBAL:
+                    phoneButton(in.code); // a phone helper's Back / Home / Recents
+                    break;
                 default:
                     break;
             }
         }
     }
 
+    /**
+     * 1 = left (or "the screen I look at" from a phone), 2 = left too (a phone's Fleet copy), 3 = right,
+     * 4 = middle (computers send 4 for the middle button).
+     */
     private static int buttonMask(int code) {
         if (code == 3) return InputEvent.BUTTON3_DOWN_MASK;
-        if (code == 2) return InputEvent.BUTTON2_DOWN_MASK;
+        if (code == 4) return InputEvent.BUTTON2_DOWN_MASK;
         return InputEvent.BUTTON1_DOWN_MASK;
+    }
+
+    // ------------------------------------------------------------------ typing from phones, phone buttons
+
+    private final StringBuilder pendingText = new StringBuilder();
+    private final java.util.concurrent.ScheduledExecutorService typer =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "kindesk-typer");
+                t.setDaemon(true);
+                return t;
+            });
+    private java.util.concurrent.ScheduledFuture<?> flush;
+
+    private static int menuKey() {
+        return DeskPc.mac() ? KeyEvent.VK_META : KeyEvent.VK_CONTROL;
+    }
+
+    private void tapKey(int... keys) {
+        try {
+            for (int k : keys) robot.keyPress(k);
+            for (int i = keys.length - 1; i >= 0; i--) robot.keyRelease(keys[i]);
+        } catch (IllegalArgumentException ignored) {
+            // Not on this keyboard.
+        }
+    }
+
+    /** Characters arrive one by one; they are pasted together (works for Hindi, Marathi and emoji too). */
+    private void typeChar(int cp) {
+        if (cp == 8 || cp == 10) {
+            flushText();
+            tapKey(cp == 8 ? KeyEvent.VK_BACK_SPACE : KeyEvent.VK_ENTER);
+            return;
+        }
+        pendingText.appendCodePoint(cp);
+        if (flush != null) flush.cancel(false);
+        flush = typer.schedule(() -> {
+            synchronized (DeskControl.this) {
+                flushText();
+            }
+        }, 150, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private void flushText() {
+        if (pendingText.length() == 0 || robot == null) return;
+        String text = pendingText.toString();
+        pendingText.setLength(0);
+        paste(text);
+    }
+
+    /** Puts the text on the clipboard, presses Ctrl+V (Cmd+V on Mac), then puts the old clipboard back. */
+    private void paste(String text) {
+        java.awt.datatransfer.Clipboard cb = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+        java.awt.datatransfer.Transferable old = null;
+        try {
+            old = cb.getContents(null);
+            cb.setContents(new java.awt.datatransfer.StringSelection(text), null);
+            robot.delay(40);
+            tapKey(menuKey(), KeyEvent.VK_V);
+            robot.delay(120);
+        } catch (Exception ignored) {
+            // Clipboard busy: the text is lost, the helper types again.
+        }
+        java.awt.datatransfer.Transferable back = old;
+        if (back != null) {
+            typer.schedule(() -> {
+                try {
+                    cb.setContents(back, null);
+                } catch (Exception ignored) {
+                    // Leave it.
+                }
+            }, 500, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void phoneButton(int code) {
+        boolean mac = DeskPc.mac();
+        switch (code) {
+            case Room.GLOBAL_BACK:
+                if (mac) tapKey(KeyEvent.VK_META, KeyEvent.VK_OPEN_BRACKET);
+                else tapKey(KeyEvent.VK_ALT, KeyEvent.VK_LEFT);
+                break;
+            case Room.GLOBAL_HOME:
+                if (mac) tapKey(KeyEvent.VK_F11);
+                else tapKey(KeyEvent.VK_WINDOWS, KeyEvent.VK_D); // show the desktop
+                break;
+            default:
+                if (mac) tapKey(KeyEvent.VK_META, KeyEvent.VK_TAB);
+                else tapKey(KeyEvent.VK_ALT, KeyEvent.VK_TAB);
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------ Kindesk Fleet on a computer
+
+    /**
+     * One smart Fleet command from the controller this owner allowed. Returns "done:" or "miss:label" for the
+     * controller's screen. Phone-only commands (an Android app) are skipped.
+     */
+    String fleet(int fromId, String op, String arg) {
+        if (fromId != controllerId || robot == null) return "";
+        synchronized (this) {
+            switch (op) {
+                case "url": {
+                    String u = arg.trim();
+                    if (!u.matches("(?i)https?://\\S+")) u = "https://" + u;
+                    try {
+                        java.awt.Desktop.getDesktop().browse(java.net.URI.create(u));
+                        return "done:";
+                    } catch (Exception e) {
+                        return "miss:" + u;
+                    }
+                }
+                case "type":
+                    paste(arg);
+                    return "done:";
+                case "enter":
+                    tapKey(KeyEvent.VK_ENTER);
+                    return "done:";
+                case "home":
+                    phoneButton(Room.GLOBAL_HOME);
+                    return "done:";
+                case "back":
+                    phoneButton(Room.GLOBAL_BACK);
+                    return "done:";
+                case "scroll":
+                    robot.mouseWheel("down".equals(arg) ? 6 : -6);
+                    return "done:";
+                case "click": {
+                    java.awt.Point p = DeskFleet.findByName(arg);
+                    if (p == null) return "miss:" + arg;
+                    robot.mouseMove(p.x, p.y);
+                    robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+                    robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+                    return "done:";
+                }
+                case "pcapp":
+                    return DeskFleet.openApp(arg) ? "done:" : "miss:" + arg;
+                default:
+                    return ""; // Android-only (app by package, volume)
+            }
+        }
     }
 
     /** Never leave a key or mouse button stuck down when control ends. */

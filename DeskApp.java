@@ -232,6 +232,24 @@ public final class DeskApp {
         new DeskMeeting(name, "127.0.0.1", code, hub, shareNow, internet ? server : null).setVisible(true);
     }
 
+    /** Kindesk Fleet from this computer: the phones and PCs that join show their screens only here. */
+    static void startFleet(JFrame from, String name, String server) {
+        String code = SecureChannel.newCode();
+        RoomHub hub;
+        try {
+            hub = new RoomHub(code);
+            hub.startAsFleet();
+            hub.start(Room.PORT);
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(from, "Could not start a Fleet on this computer.\n"
+                    + "Another Kindesk meeting may already be running.\n\n" + e.getMessage(), "Kindesk",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        if (from != null) from.dispose();
+        new DeskMeeting(name, "127.0.0.1", code, hub, false, server).setVisible(true);
+    }
+
     /** An empty host address means: join through the internet server with just the code. */
     static void startJoin(JFrame from, String name, String host, String code, boolean shareNow, String server) {
         if (from != null) from.dispose();

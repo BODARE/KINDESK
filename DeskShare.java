@@ -45,7 +45,12 @@ final class DeskShare {
     }
 
     /** Fewer pictures per second when the room is big, so Wi-Fi keeps up. */
+    /** In a Kindesk Fleet: slow pictures while idle (set by the hub), fast while someone controls this PC. */
+    static volatile long fleetGap;
+    static volatile long fastUntil;
+
     static long gapFor(int people) {
+        if (fleetGap > 0 && System.currentTimeMillis() > fastUntil) return fleetGap;
         if (people <= 3) return 150;
         if (people <= 10) return 250;
         if (people <= 25) return 400;
