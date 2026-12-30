@@ -13,10 +13,11 @@ import android.widget.TextView;
 /** Small helpers so every screen uses the same Kindesk colours and shapes. */
 final class Ui {
 
-    static final int VIOLET = 0xFF6B2BE0;
-    static final int TEAL = 0xFF13C2B3;
+    static final int VIOLET = 0xFF7E3BED;
+    static final int TEAL = 0xFFC6FF34; // lime accent: small badges and highlights, always with dark text, never on white
+    static final int LIME = TEAL;
     static final int INK = 0xFF14112E;
-    static final int PAPER = 0xFFF7F6FB;
+    static final int PAPER = 0xFFFFFFFF;
     static final int MUTED = 0xFF4B4766;
     static final int SOFT = 0xFFECEAF6;
 

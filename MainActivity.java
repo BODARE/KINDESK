@@ -376,10 +376,10 @@ public class MainActivity extends Activity {
         boolean sdk33 = android.os.Build.VERSION.SDK_INT >= 33;
         int problems = PhoneCheck.problems(this);
         LinearLayout sum = Ui.box(this);
-        sum.setBackground(round(problems == 0 ? 0xFFDDF6F3 : 0xFFFFF4E0, 16));
+        sum.setBackground(round(problems == 0 ? Ui.LIME : 0xFFFFF4E0, 16));
         sum.addView(Ui.text(this, problems == 0 ? "\u2705 " + Lang.t("Ready for remote help")
                 : "\u26A0 " + Lang.t("{name} things can stop remote help on this phone", String.valueOf(problems)), 16,
-                problems == 0 ? 0xFF0B6B62 : 0xFF8A4B00, true));
+                problems == 0 ? 0xFF000000 : 0xFF8A4B00, true));
         sum.addView(Ui.text(this, problems == 0 ? Lang.t("Everything Kindesk needs is on.")
                 : Lang.t("Tap Fix on each one below. It opens the right page for your phone."), 13, Ui.MUTED, false),
                 Ui.wide(this, 4));
@@ -855,7 +855,7 @@ public class MainActivity extends Activity {
     private View planCard() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xFF6B2BE0, 0xFF3A1E8C});
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xFF7E3BED, 0xFF3A1E8C});
         g.setCornerRadius(dp(18));
         c.setBackground(g);
         c.setPadding(dp(16), dp(14), dp(16), dp(14));

@@ -447,9 +447,9 @@ public final class KindeskRelay {
             + "color:#F7F6FB;display:flex;min-height:100vh;align-items:center;justify-content:center}"
             + ".card{background:#F7F6FB;color:#14112E;border-radius:24px;padding:32px 28px;max-width:420px;width:88%;text-align:center}"
             + "img{width:84px;height:84px;border-radius:20px}h1{font-size:28px;margin:14px 0 4px}"
-            + ".tag{color:#6B2BE0;font-weight:700;margin:4px 0 2px}.sub{color:#4B4766;margin:2px 0 18px;line-height:1.5}"
+            + ".tag{color:#7E3BED;font-weight:700;margin:4px 0 2px}.sub{color:#4B4766;margin:2px 0 18px;line-height:1.5}"
             + "a.btn{display:block;border-radius:14px;padding:15px;font-size:17px;font-weight:700;margin:10px 0;text-decoration:none}"
-            + ".primary{background:#6B2BE0;color:#F7F6FB}.soft{background:#ECEAF6;color:#6B2BE0}"
+            + ".primary{background:#7E3BED;color:#F7F6FB}.soft{background:#ECEAF6;color:#7E3BED}"
             + ".small{font-size:13px;color:#4B4766;margin-top:16px;line-height:1.5}</style></head><body><div class=\"card\">"
             + "<img src=\"/icon-192.png\" alt=\"Kindesk\"><h1>Kindesk</h1>"
             + "<p class=\"tag\">Be there, from anywhere.</p>"
@@ -470,12 +470,12 @@ public final class KindeskRelay {
             + "display:flex;min-height:100vh;align-items:center;justify-content:center}"
             + ".card{background:#F7F6FB;color:#14112E;border-radius:24px;padding:32px 28px;max-width:420px;width:88%;text-align:center}"
             + ".logo{width:72px;height:72px}h1{font-size:26px;margin:14px 0 6px}p{color:#4B4766;line-height:1.5;margin:8px 0}"
-            + ".code{font-size:30px;font-weight:800;letter-spacing:3px;color:#6B2BE0;background:#ECEAF6;border-radius:14px;padding:14px;margin:18px 0}"
+            + ".code{font-size:30px;font-weight:800;letter-spacing:3px;color:#7E3BED;background:#ECEAF6;border-radius:14px;padding:14px;margin:18px 0}"
             + "a.btn,button{display:block;width:100%;box-sizing:border-box;border:0;border-radius:14px;padding:15px;font-size:17px;"
             + "font-weight:700;margin:10px 0;text-decoration:none;cursor:pointer}"
-            + ".primary{background:#6B2BE0;color:#F7F6FB}.soft{background:#ECEAF6;color:#6B2BE0}"
+            + ".primary{background:#7E3BED;color:#F7F6FB}.soft{background:#ECEAF6;color:#7E3BED}"
             + ".small{font-size:13px;color:#4B4766;margin-top:18px}</style></head><body><div class=\"card\">"
-            + "<svg class=\"logo\" viewBox=\"0 0 200 200\" aria-label=\"Kindesk\"><rect width=\"200\" height=\"200\" rx=\"45\" fill=\"#6B2BE0\"/>"
+            + "<svg class=\"logo\" viewBox=\"0 0 200 200\" aria-label=\"Kindesk\"><rect width=\"200\" height=\"200\" rx=\"45\" fill=\"#7E3BED\"/>"
             + "<g stroke=\"#FFFFFF\" stroke-width=\"22\" stroke-linecap=\"round\" fill=\"none\">"
             + "<line x1=\"68\" y1=\"36\" x2=\"68\" y2=\"114\"/><line x1=\"68\" y1=\"106\" x2=\"136\" y2=\"36\"/>"
             + "<line x1=\"79\" y1=\"83\" x2=\"136\" y2=\"154\"/></g><circle cx=\"68\" cy=\"150\" r=\"13\" fill=\"#FFFFFF\"/></svg>"
@@ -587,7 +587,7 @@ public final class KindeskRelay {
 
     /** Lets iPhones, iPads and computers add Kindesk to the home screen like an app. */
     static final String MANIFEST = "{\"name\":\"Kindesk\",\"short_name\":\"Kindesk\",\"start_url\":\"/web\","
-            + "\"display\":\"standalone\",\"background_color\":\"#14112E\",\"theme_color\":\"#6B2BE0\","
+            + "\"display\":\"standalone\",\"background_color\":\"#14112E\",\"theme_color\":\"#7E3BED\","
             + "\"description\":\"Private meetings, screen sharing and remote help\","
             + "\"icons\":[{\"src\":\"/icon-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},"
             + "{\"src\":\"/icon-512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"any maskable\"}]}";
@@ -614,7 +614,7 @@ public final class KindeskRelay {
         StringBuilder out = new StringBuilder("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Kindesk privacy policy</title>"
                 + "<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:760px;margin:0 auto;"
-                + "padding:24px;color:#14112E;line-height:1.6}h1,h2{color:#6B2BE0}table{border-collapse:collapse}"
+                + "padding:24px;color:#14112E;line-height:1.6}h1,h2{color:#7E3BED}table{border-collapse:collapse}"
                 + "td,th{border:1px solid #D8D4EC;padding:6px 10px;text-align:left}code{background:#ECEAF6;padding:1px 4px}"
                 + "</style></head><body>");
         boolean list = false;
