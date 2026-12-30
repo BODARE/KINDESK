@@ -62,6 +62,10 @@ final class RoomHub implements RelayLink.HostListener {
         fleet = true;
     }
 
+    boolean isFleet() {
+        return fleet;
+    }
+
     /** Slowest picture gap a fleet phone uses while nobody is tapping on it. */
     static final int FLEET_GAP_MS = 2000;
 

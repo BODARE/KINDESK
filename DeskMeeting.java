@@ -335,6 +335,15 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         row2.add(quizButton);
         row2.add(fullButton);
         row2.add(leave);
+        fleetHost = hub != null && hub.isFleet();
+        if (fleetHost) {
+            setTitle("Kindesk Fleet");
+            buttons.add(fleetRow());
+            fleetInfo.setHorizontalAlignment(JLabel.CENTER);
+            fleetInfo.setAlignmentX(java.awt.Component.CENTER_ALIGNMENT);
+            buttons.add(fleetInfo);
+            buttons.add(javax.swing.Box.createVerticalStrut(8));
+        }
         buttons.add(row1);
         buttons.add(javax.swing.Box.createVerticalStrut(8));
         buttons.add(row2);
@@ -732,7 +741,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             @Override
             public void mouseWheelMoved(MouseWheelEvent e) {
                 if (!controlling.contains(focusId)) return;
-                client.sendInput(focusId, new Room.Input(Room.IN_WHEEL, 0, 0, e.getWheelRotation()));
+                sendIn(new Room.Input(Room.IN_WHEEL, 0, 0, e.getWheelRotation()), false);
             }
         };
         tile.addMouseListener(mouse);
@@ -742,7 +751,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             @Override
             public void keyPressed(KeyEvent e) {
                 if (!controlling.contains(focusId)) return;
-                client.sendInput(focusId, new Room.Input(Room.IN_KEY_DOWN, 0, 0, e.getKeyCode()));
+                sendIn(new Room.Input(Room.IN_KEY_DOWN, 0, 0, e.getKeyCode()), false);
                 e.consume();
             }
 
@@ -753,7 +762,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
                 if (!controlling.contains(focusId) || p == null || !p.isPhone()) return;
                 char ch = e.getKeyChar();
                 if (ch >= 32 && ch != KeyEvent.CHAR_UNDEFINED && ch != 127) {
-                    client.sendInput(focusId, new Room.Input(Room.IN_CHAR, 0, 0, ch));
+                    sendIn(new Room.Input(Room.IN_CHAR, 0, 0, ch), false);
                 }
                 e.consume();
             }
@@ -761,7 +770,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             @Override
             public void keyReleased(KeyEvent e) {
                 if (!controlling.contains(focusId)) return;
-                client.sendInput(focusId, new Room.Input(Room.IN_KEY_UP, 0, 0, e.getKeyCode()));
+                sendIn(new Room.Input(Room.IN_KEY_UP, 0, 0, e.getKeyCode()), false);
                 e.consume();
             }
         });
@@ -769,7 +778,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
 
     private static int buttonCode(MouseEvent e) {
         if (SwingUtilities.isRightMouseButton(e)) return 3;
-        if (SwingUtilities.isMiddleMouseButton(e)) return 2;
+        if (SwingUtilities.isMiddleMouseButton(e)) return 4; // 2 means "a Fleet copy" on phones
         return 1;
     }
 
@@ -777,7 +786,100 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         if (focusId < 0 || !controlling.contains(focusId)) return;
         float[] p = focusTile.toScreen(e.getX(), e.getY());
         if (p == null) return;
-        client.sendInput(focusId, new Room.Input(action, p[0], p[1], button));
+        sendIn(new Room.Input(action, p[0], p[1], button), true);
+    }
+
+    // ------------------------------------------------------------------ Kindesk Fleet (this PC controls many)
+
+    private boolean fleetHost;
+    private volatile boolean mirrorAll;
+    private final JLabel fleetInfo = DeskApp.label(" ", Font.PLAIN, 12, DeskApp.TEAL);
+
+    /** Sends to the screen in focus and, with "Copy to all" on, the same to every other device I control. */
+    private void sendIn(Room.Input in, boolean mouse) {
+        client.sendInput(focusId, in);
+        if (!mirrorAll) return;
+        for (Integer id : controlling) {
+            if (id == focusId) continue;
+            Room.Person p = people.get(id);
+            boolean phone = p != null && p.isPhone();
+            if (phone && (in.action == Room.IN_KEY_DOWN || in.action == Room.IN_KEY_UP)) continue; // phones take chars
+            Room.Person lead = people.get(focusId);
+            if (phone && mouse && lead != null && lead.isPhone()) continue; // phone to phones: copied by button name
+            if (!phone && in.action == Room.IN_CHAR) continue; // computers take the keys themselves
+            // code 2 tells a phone "a Fleet copy"; computers read it as a left click too
+            client.sendInput(id, mouse && phone ? new Room.Input(in.action, in.x, in.y, 2) : in);
+        }
+    }
+
+    private void fleetAll(String op, String arg) {
+        if (controlling.isEmpty()) {
+            showToast("No device has allowed control yet. Click \"Ask all to allow\" first.");
+            return;
+        }
+        for (Integer id : controlling) client.sendFleetCommand(id, op, arg);
+        fleetInfo.setText("Sent to " + controlling.size() + " device(s): " + op + (arg.isEmpty() ? "" : " \"" + arg + "\""));
+    }
+
+    private JPanel fleetRow() {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
+        row.setOpaque(false);
+        JButton ask = DeskApp.button("Ask all to allow", DeskApp.VIOLET, DeskApp.PAPER);
+        ask.addActionListener(e -> {
+            int n = 0;
+            for (Integer id : new java.util.ArrayList<>(people.keySet())) {
+                if (id == myId || controlling.contains(id)) continue;
+                client.requestControl(id);
+                n++;
+            }
+            fleetInfo.setText(n == 0 ? "Everyone here already allows control." : "Asked " + n + " device(s). Each one clicks Allow.");
+        });
+        JButton mirror = DeskApp.button("Copy my clicks to all: Off", DeskApp.INK_2, DeskApp.PAPER);
+        mirror.setToolTipText("Best when the devices are the same model. Otherwise use the buttons on the right.");
+        mirror.addActionListener(e -> {
+            mirrorAll = !mirrorAll;
+            mirror.setText("Copy my clicks to all: " + (mirrorAll ? "On" : "Off"));
+            mirror.setBackground(mirrorAll ? DeskApp.TEAL : DeskApp.INK_2);
+            mirror.setForeground(mirrorAll ? DeskApp.INK : DeskApp.PAPER);
+        });
+        JButton link = DeskApp.button("Open link", DeskApp.INK_2, DeskApp.PAPER);
+        link.addActionListener(e -> {
+            String u = JOptionPane.showInputDialog(this, "Website to open on every device:", "https://");
+            if (u != null && u.trim().length() > 8) fleetAll("url", u.trim());
+        });
+        JButton type = DeskApp.button("Type", DeskApp.INK_2, DeskApp.PAPER);
+        type.addActionListener(e -> {
+            String t = JOptionPane.showInputDialog(this, "Text to type on every device (into the box that is open):");
+            if (t != null && !t.isEmpty()) fleetAll("type", t);
+        });
+        JButton tap = DeskApp.button("Tap a button by name", DeskApp.INK_2, DeskApp.PAPER);
+        tap.addActionListener(e -> {
+            String t = JOptionPane.showInputDialog(this, "Button name to tap on every device (as written on it, e.g. Next):");
+            if (t != null && !t.trim().isEmpty()) fleetAll("click", t.trim());
+        });
+        JButton app = DeskApp.button("Open program", DeskApp.INK_2, DeskApp.PAPER);
+        app.setToolTipText("On computers: chrome, notepad, Word…");
+        app.addActionListener(e -> {
+            String t = JOptionPane.showInputDialog(this, "Program to open on every computer (e.g. chrome, notepad):");
+            if (t != null && !t.trim().isEmpty()) fleetAll("pcapp", t.trim());
+        });
+        JButton home = DeskApp.button("Home", DeskApp.INK_2, DeskApp.PAPER);
+        home.addActionListener(e -> fleetAll("home", ""));
+        JButton back = DeskApp.button("Back", DeskApp.INK_2, DeskApp.PAPER);
+        back.addActionListener(e -> fleetAll("back", ""));
+        JButton up = DeskApp.button("Scroll \u2191", DeskApp.INK_2, DeskApp.PAPER);
+        up.addActionListener(e -> fleetAll("scroll", "up"));
+        JButton down = DeskApp.button("Scroll \u2193", DeskApp.INK_2, DeskApp.PAPER);
+        down.addActionListener(e -> fleetAll("scroll", "down"));
+        JButton teach = DeskApp.button("Teach mode", DeskApp.INK_2, DeskApp.PAPER);
+        boolean[] teaching = {false};
+        teach.addActionListener(e -> {
+            teaching[0] = !teaching[0];
+            fleetAll("teach", teaching[0] ? "on" : "off");
+            teach.setText(teaching[0] ? "Stop teaching" : "Teach mode");
+        });
+        for (JButton b : new JButton[] {ask, mirror, link, type, tap, app, home, back, up, down, teach}) row.add(b);
+        return row;
     }
 
     // ------------------------------------------------------------------ room events (background thread)
@@ -988,6 +1090,51 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
             workedCounted = true;
             DeskPc.count("c_worked");
         }
+    }
+
+    /** This PC joined a Kindesk Fleet: share the screen, slowly while nobody controls it. */
+    @Override
+    public void onFleet(int gapMs) {
+        DeskShare.fleetGap = Math.max(250, Math.min(gapMs, 5000));
+        SwingUtilities.invokeLater(() -> {
+            setTitle("Kindesk Fleet (this computer)");
+            if (!share.isRunning()) toggleShare();
+            showToast("You joined a Kindesk Fleet. The person running it can ask to control this computer; you click Allow.");
+        });
+    }
+
+    /** A smart Fleet command from the person this owner allowed (checked again inside). */
+    @Override
+    public void onFleetCommand(int fromId, String op, String arg) {
+        if ("teach".equals(op) || "doctor".equals(op)) return;
+        DeskShare.fastUntil = System.currentTimeMillis() + 4000;
+        Thread t = new Thread(() -> {
+            String r = control.fleet(fromId, op, arg);
+            if (!r.isEmpty()) client.sendFleetState(DeskPc.mac() ? "Mac" : "Windows", "", r);
+        }, "kindesk-fleet-cmd");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** On the Fleet controller: a phone tapped a button (smart copy) or could not find one. */
+    @Override
+    public void onFleetState(int fromId, String[] st) {
+        if (!controlling.contains(fromId)) return;
+        String ev = st.length > 2 ? st[2] : "";
+        SwingUtilities.invokeLater(() -> {
+            Room.Person p = people.get(fromId);
+            String who = p != null ? p.name : "A device";
+            if (ev.startsWith("miss:")) {
+                fleetInfo.setText(who + " could not find \"" + ev.substring(5) + "\". Open the same screen there first.");
+            } else if (ev.startsWith("tap:") && mirrorAll && fromId == focusId) {
+                String label = ev.substring(4).trim();
+                if (label.isEmpty()) return;
+                for (Integer id : controlling) {
+                    if (id != fromId) client.sendFleetCommand(id, "click", label);
+                }
+                fleetInfo.setText("Tapped \"" + label + "\" on all devices");
+            }
+        });
     }
 
     /** What the other phone or computer is doing while this computer asks to control it. */

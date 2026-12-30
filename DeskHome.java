@@ -318,6 +318,7 @@ final class DeskHome extends JFrame {
         side.add(menu("My circle", false, this::manageCircle));
         side.add(menu("Meetings", false, this::newMeeting));
         side.add(menu("Schedule", false, () -> DeskPlanner.open(this)));
+        side.add(menu("Kindesk Fleet", false, this::fleet));
         side.add(menu("AI tools", false, () -> DeskAi.tools(this)));
         side.add(menu(DeskPc.mac() ? "Mac check" : "PC check", false, () -> DeskPc.showCheck(this)));
         side.add(menu("Settings", false, this::settings));
@@ -440,6 +441,24 @@ final class DeskHome extends JFrame {
 
     private void newMeeting() {
         DeskApp.startHost(this, name().isEmpty() ? defaultName : name(), false, true, DeskApp.savedServer());
+    }
+
+    /** Kindesk Fleet: run one (control many phones and PCs) or join one as a device. */
+    private void fleet() {
+        String me = name().isEmpty() ? defaultName : name();
+        Object[] opts = {"Start a Fleet (control many)", "Join a Fleet with a code", "Cancel"};
+        int r = JOptionPane.showOptionDialog(this,
+                "Kindesk Fleet lets one person see and control many phones and computers together, for a class,\n"
+                        + "a lab or an office. Each device joins with the code and clicks Allow. A red Stop bar shows on\n"
+                        + "every device being controlled.",
+                "Kindesk Fleet", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, opts, opts[0]);
+        if (r == 0) {
+            DeskApp.startFleet(this, me, DeskApp.savedServer());
+        } else if (r == 1) {
+            String code = JOptionPane.showInputDialog(this, "Fleet code (from the person running the Fleet):");
+            if (code == null || code.trim().isEmpty()) return;
+            DeskApp.startJoin(this, me, "", code.trim().toUpperCase(), true, DeskApp.savedServer());
+        }
     }
 
     private void helpPerson(Person p) {
