@@ -71,14 +71,20 @@ public final class DeskApp {
                 java.net.URI u = java.net.URI.create(WebSocket.normalizeUrl(server.trim()));
                 String scheme = "wss".equalsIgnoreCase(u.getScheme()) ? "https" : "http";
                 String port = u.getPort() > 0 ? ":" + u.getPort() : "";
+                String counts = DeskPc.takeCounts();
                 java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(
-                        scheme + "://" + u.getHost() + port + "/api/plan").openConnection();
+                        scheme + "://" + u.getHost() + port + "/api/plan"
+                                + (counts.isEmpty() ? "" : "?u=" + java.net.URLEncoder.encode(counts, "UTF-8")))
+                        .openConnection();
                 h.setConnectTimeout(30_000);
                 h.setReadTimeout(90_000);
                 h.setRequestProperty("X-Device", id);
-                h.setRequestProperty("X-App", "windows|" + System.getProperty("jpackage.app-version", "dev") + "|"
-                        + System.getProperty("os.name", "") + " " + System.getProperty("os.version", "") + "|PC|en");
-                h.getResponseCode();
+                boolean mac = DeskPc.mac();
+                h.setRequestProperty("X-App", (mac ? "mac" : "windows") + "|"
+                        + System.getProperty("jpackage.app-version", "dev") + "|"
+                        + System.getProperty("os.name", "") + " " + System.getProperty("os.version", "") + "|"
+                        + (mac ? "Mac" : "Windows PC") + "|en|" + System.getProperty("os.arch", ""));
+                if (h.getResponseCode() == 200 && !counts.isEmpty()) DeskPc.clearCounts();
                 h.disconnect();
             } catch (Exception ignored) {
                 // No internet: counted next time.

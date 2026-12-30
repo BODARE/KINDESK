@@ -60,6 +60,7 @@ final class DeskShare {
         if (running) return;
         Robot robot = new Robot();
         running = true;
+        DeskPc.keepAwake(true); // a laptop that sleeps mid-help looks frozen to the helper
         thread = new Thread(() -> {
             while (running) {
                 long started = System.currentTimeMillis();
@@ -87,6 +88,7 @@ final class DeskShare {
     }
 
     void stop() {
+        if (running) DeskPc.keepAwake(false);
         running = false;
         Thread t = thread;
         if (t != null) t.interrupt();

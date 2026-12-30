@@ -2825,6 +2825,10 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         } else if (st == Room.CS_PRIVATE) {
             t = Lang.t("Private screen on {name}'s phone", p.name);
             sub = Lang.t("A banking, UPI or password screen is open, so taps are paused. They can go back.");
+        } else if (st == Room.CS_SECURE) {
+            t = Lang.t("Security screen on {name}'s computer", p.name);
+            sub = Lang.t("A Windows Yes/No prompt, lock screen or password box is open. No app can see or click it. "
+                    + "Ask them to click Yes or unlock.");
         } else if (st == Room.CS_AWAY) {
             t = Lang.t("Waiting for {name} to open Kindesk", p.name);
             sub = Lang.t("A notification on their phone asks them to open it.");
@@ -3406,7 +3410,7 @@ public class MeetingActivity extends Activity implements MeetingSession.Ui {
         }
         remoteStatus.setText((in ? "\u25CF " : "") + p.name + " · " + what);
         Byte cs = s.controlState.get(p.id);
-        boolean blocked = in && cs != null && (cs == Room.CS_STOPPED || cs == Room.CS_PRIVATE);
+        boolean blocked = in && cs != null && (cs == Room.CS_STOPPED || cs == Room.CS_PRIVATE || cs == Room.CS_SECURE);
         if (remoteWait != null) remoteWait.setVisibility(in && !blocked ? View.GONE : View.VISIBLE);
         if (!in || blocked) waitText(s, p);
     }

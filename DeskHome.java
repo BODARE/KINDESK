@@ -318,6 +318,7 @@ final class DeskHome extends JFrame {
         side.add(menu("My circle", false, this::manageCircle));
         side.add(menu("Meetings", false, this::newMeeting));
         side.add(menu("Schedule", false, () -> DeskPlanner.open(this)));
+        side.add(menu(DeskPc.mac() ? "Mac check" : "PC check", false, () -> DeskPc.showCheck(this)));
         side.add(menu("Settings", false, this::settings));
         side.add(Box.createVerticalGlue());
         JComponent me = profileChip();

@@ -72,6 +72,7 @@ public final class KindeskRelay {
         sampler.start();
     }
     private final String webPage = loadWebPage();
+    private final String downloadPage = loadText("download.html", GET_PAGE);
     private final String deletePage = loadText("web-delete.html", "<p>Delete your account in the Kindesk app.</p>");
     private final String privacyPage = privacyHtml(loadText("PRIVACY_POLICY.md", "Kindesk privacy policy"));
 
@@ -255,8 +256,11 @@ public final class KindeskRelay {
                     fileResponse(s, "image/png", loadBytes(path.substring(1)));
                 } else if (path.equals("/web") || path.startsWith("/web?") || path.startsWith("/web#")) {
                     webResponse(s, first.startsWith("HEAD ") ? "" : webPage);
-                } else if (path.equals("/get") || path.startsWith("/get?") || path.equals("/download")) {
-                    htmlResponse(s, first.startsWith("HEAD ") ? "" : GET_PAGE);
+                } else if (path.equals("/get") || path.startsWith("/get?") || path.equals("/download")
+                        || path.equals("/") || path.startsWith("/?")) {
+                    htmlResponse(s, first.startsWith("HEAD ") ? "" : downloadPage);
+                } else if (path.equals("/status")) {
+                    plainResponse(s, first.startsWith("HEAD ") ? "" : "Kindesk relay is running.\n");
                 } else if (path.startsWith("/join")) {
                     htmlResponse(s, first.startsWith("HEAD ") ? "" : JOIN_PAGE);
                 } else {
