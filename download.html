@@ -49,13 +49,13 @@ a{color:#CBB6FF}
   <h2 id="all" style="font-size:20px">All downloads</h2>
   <div class="grid">
     <div class="card"><h3>Android</h3><p class="sys">Android 8 or newer</p>
-      <a class="btn primary" href="https://github.com/BODARE/KINDESK/releases/latest/download/Kindesk.apk">Download for Android</a></div>
+      <a class="btn primary" href="/dl/android">Download for Android</a></div>
     <div class="card"><h3>Windows</h3><p class="sys">Windows 10 or 11, 64-bit</p>
-      <a class="btn primary" href="https://github.com/BODARE/KINDESK/releases/latest/download/Kindesk-Setup.exe">Download for Windows</a>
-      <a class="btn soft" href="https://github.com/BODARE/KINDESK/releases/latest/download/Kindesk-Windows.zip">No-install zip</a></div>
+      <a class="btn primary" href="/dl/windows">Download for Windows</a>
+      <a class="btn soft" href="/dl/windows-zip">No-install zip</a></div>
     <div class="card"><h3>Mac</h3><p class="sys">macOS 12 or newer</p>
-      <a class="btn primary" href="https://github.com/BODARE/KINDESK/releases/latest/download/Kindesk-Mac-AppleSilicon.dmg">Mac with Apple chip (M1–M4)</a>
-      <a class="btn soft" href="https://github.com/BODARE/KINDESK/releases/latest/download/Kindesk-Mac-Intel.dmg">Mac with Intel chip</a></div>
+      <a class="btn primary" href="/dl/mac-arm">Mac with Apple chip (M1–M4)</a>
+      <a class="btn soft" href="/dl/mac-intel">Mac with Intel chip</a></div>
     <div class="card"><h3>Any browser</h3><p class="sys">Chrome, Edge, Safari, Firefox</p>
       <a class="btn primary" href="/web">Open Kindesk in the browser</a></div>
   </div>
@@ -84,12 +84,12 @@ a{color:#CBB6FF}
 <script>
 (function(){
   var ua=navigator.userAgent, p=(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||"";
-  var base="https://github.com/BODARE/KINDESK/releases/latest/download/";
+  var base="/dl/";
   var t=document.getElementById("heroTitle"), x=document.getElementById("heroText"), b=document.getElementById("heroBtn"), d=null;
-  if(/Android/i.test(ua)){t.textContent="Kindesk for Android";b.textContent="Download for Android";b.href=base+"Kindesk.apk";d="dAndroid";}
+  if(/Android/i.test(ua)){t.textContent="Kindesk for Android";b.textContent="Download for Android";b.href=base+"android";d="dAndroid";}
   else if(/iPhone|iPad|iPod/i.test(ua)){t.textContent="Kindesk on iPhone and iPad";x.textContent="The iPhone app is coming. Join meetings in Safari now.";b.textContent="Open in Safari";b.href="/web";}
-  else if(/Win/i.test(p)||/Windows/i.test(ua)){t.textContent="Kindesk for Windows";b.textContent="Download for Windows";b.href=base+"Kindesk-Setup.exe";d="dWindows";}
-  else if(/Mac/i.test(p)||/Macintosh/i.test(ua)){t.textContent="Kindesk for Mac";b.textContent="Download for Mac (Apple chip)";b.href=base+"Kindesk-Mac-AppleSilicon.dmg";x.textContent="Older Mac with an Intel chip? Use the Intel download below.";d="dMac";}
+  else if(/Win/i.test(p)||/Windows/i.test(ua)){t.textContent="Kindesk for Windows";b.textContent="Download for Windows";b.href=base+"windows";d="dWindows";}
+  else if(/Mac/i.test(p)||/Macintosh/i.test(ua)){t.textContent="Kindesk for Mac";b.textContent="Download for Mac (Apple chip)";b.href=base+"mac-arm";x.textContent="Older Mac with an Intel chip? Use the Intel download below.";d="dMac";}
   if(d){document.getElementById(d).open=true;}
 })();
 </script>

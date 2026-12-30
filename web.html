@@ -520,6 +520,17 @@ $("joinBtn").onclick = () => join().catch(e => { $("err").textContent = "Could n
 $("code").value = findCode(decodeURIComponent(location.hash || "")) || "";
 try { $("name").value = localStorage.getItem("kindesk-name") || ""; } catch (e) {}
 window.addEventListener("beforeunload", () => { if (ws) ws.close(); });
+
+// Counts this browser once a day for the owner's dashboard: a random id kept in this browser, the browser name
+// and language. Never names, codes, screens or anything said in a meeting.
+(function(){try{
+  var day=new Date().toISOString().slice(0,10); if(localStorage.getItem('kd_seen')===day) return;
+  var id=localStorage.getItem('kd_id'); if(!id){id=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2));localStorage.setItem('kd_id',id);}
+  var ua=navigator.userAgent, b=/Edg\//.test(ua)?'Edge':/Chrome\//.test(ua)?'Chrome':/Firefox\//.test(ua)?'Firefox':/Safari\//.test(ua)?'Safari':'Browser';
+  var os=/Android/.test(ua)?'Android':/iPhone|iPad/.test(ua)?'iPhone/iPad':/Windows/.test(ua)?'Windows':/Mac OS/.test(ua)?'Mac':'Other';
+  fetch('/api/plan',{method:'POST',headers:{'X-Device':'web-'+id,'X-App':'web|1|'+b+' on '+os+'|'+os+' browser|'+(navigator.language||'en').slice(0,2)+'|'+b},body:''})
+    .then(function(r){if(r.ok)localStorage.setItem('kd_seen',day);}).catch(function(){});
+}catch(e){}})();
 </script>
 </body>
 </html>
