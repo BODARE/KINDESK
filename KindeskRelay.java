@@ -255,9 +255,20 @@ public final class KindeskRelay {
                 } else if (path.equals("/icon-192.png") || path.equals("/icon-512.png")) {
                     fileResponse(s, "image/png", loadBytes(path.substring(1)));
                 } else if (path.equals("/web") || path.startsWith("/web?") || path.startsWith("/web#")) {
+                    if (first.startsWith("GET ")) admin.siteHit("visit.web");
                     webResponse(s, first.startsWith("HEAD ") ? "" : webPage);
+                } else if (path.startsWith("/dl/")) {
+                    // Download buttons on our website: counted here, then the file comes from GitHub releases.
+                    String f = DOWNLOADS.get(path.substring(4));
+                    if (f == null) {
+                        htmlResponse(s, downloadPage);
+                    } else {
+                        if (first.startsWith("GET ")) admin.siteHit("dl." + path.substring(4));
+                        redirect(s, "https://github.com/BODARE/KINDESK/releases/latest/download/" + f);
+                    }
                 } else if (path.equals("/get") || path.startsWith("/get?") || path.equals("/download")
                         || path.equals("/") || path.startsWith("/?")) {
+                    if (first.startsWith("GET ")) admin.siteHit("visit.download");
                     htmlResponse(s, first.startsWith("HEAD ") ? "" : downloadPage);
                 } else if (path.equals("/status")) {
                     plainResponse(s, first.startsWith("HEAD ") ? "" : "Kindesk relay is running.\n");
@@ -498,6 +509,21 @@ public final class KindeskRelay {
             + "document.getElementById('web').href='/web#'+encodeURIComponent(c);"
             + "document.getElementById('copy').onclick=function(){if(navigator.clipboard){navigator.clipboard.writeText(c);}"
             + "this.textContent='Code copied';};</script></body></html>";
+
+    static final Map<String, String> DOWNLOADS = Map.of("android", "Kindesk.apk", "windows", "Kindesk-Setup.exe",
+            "windows-zip", "Kindesk-Windows.zip", "mac-arm", "Kindesk-Mac-AppleSilicon.dmg", "mac-intel",
+            "Kindesk-Mac-Intel.dmg");
+
+    private static void redirect(Socket s, String url) {
+        try {
+            OutputStream out = s.getOutputStream();
+            out.write(("HTTP/1.1 302 Found\r\nLocation: " + url + "\r\nCache-Control: no-store\r\nContent-Length: 0\r\n"
+                    + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+        } catch (IOException ignored) {
+            // Gone.
+        }
+    }
 
     private static void htmlResponse(Socket s, String body) {
         try {

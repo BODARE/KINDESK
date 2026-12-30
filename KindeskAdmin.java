@@ -81,6 +81,8 @@ final class KindeskAdmin {
         grantFile = folder == null ? null : new File(folder, "grants.tsv");
         useFile = folder == null ? null : new File(folder, "usage-by-app.tsv");
         payFile = folder == null ? null : new File(folder, "transactions.tsv");
+        siteFile = folder == null ? null : new File(folder, "site.properties");
+        loadSite();
         load();
         loadInstalls();
         loadGrants();
@@ -501,9 +503,62 @@ final class KindeskAdmin {
         j.append(']');
     }
 
+    // ------------------------------------------------------------------ website: downloads and visits
+
+    private final File siteFile;
+    private final java.util.Properties site = new java.util.Properties();
+
+    private void loadSite() {
+        if (siteFile == null || !siteFile.exists()) return;
+        try (FileInputStream in = new FileInputStream(siteFile)) {
+            site.load(in);
+        } catch (IOException ignored) {
+            // Start from zero.
+        }
+    }
+
+    /** Counts a download click or a page visit (no IP, no cookie): total and per day, 90 days kept. */
+    synchronized void siteHit(String what) {
+        String day = LocalDate.now(ZONE).toString();
+        for (String k : new String[] {what, day + "." + what}) {
+            site.setProperty(k, String.valueOf(Long.parseLong(site.getProperty(k, "0")) + 1));
+        }
+        String cut = LocalDate.now(ZONE).minusDays(90).toString();
+        for (String k : site.stringPropertyNames()) {
+            if (k.length() > 11 && k.charAt(4) == '-' && k.substring(0, 10).compareTo(cut) < 0) site.remove(k);
+        }
+        if (siteFile == null) return;
+        try (FileOutputStream out = new FileOutputStream(siteFile)) {
+            site.store(out, "Kindesk website counts");
+        } catch (IOException ignored) {
+            // Counted in memory.
+        }
+    }
+
+    private long siteCount(String k) {
+        try {
+            return Long.parseLong(site.getProperty(k, "0"));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private void siteJson(StringBuilder j) {
+        String day = LocalDate.now(ZONE).toString();
+        String[] keys = {"dl.android", "dl.windows", "dl.windows-zip", "dl.mac-arm", "dl.mac-intel", "visit.download",
+                "visit.web"};
+        j.append(",\"site\":{");
+        for (int i = 0; i < keys.length; i++) {
+            j.append(i > 0 ? "," : "").append('"').append(keys[i]).append("\":[").append(siteCount(keys[i])).append(',')
+                    .append(siteCount(day + "." + keys[i])).append(']');
+        }
+        j.append('}');
+    }
+
     private void installsJson(StringBuilder j, long now) {
         LocalDate today = LocalDate.now(ZONE);
         long dayStart = today.atStartOfDay(ZONE).toInstant().toEpochMilli();
+        int mac = 0, web = 0;
         int total = 0, android = 0, windows = 0, newToday = 0, new7 = 0, dau = 0, wau = 0, mau = 0, gone = 0;
         Map<String, Integer> newPerDay = new HashMap<>();
         Map<String, Integer> versions = new HashMap<>(), brands = new HashMap<>(), oses = new HashMap<>(),
@@ -514,6 +569,8 @@ final class KindeskAdmin {
             long last = Long.parseLong(v[1]);
             total++;
             if ("windows".equals(v[2])) windows++;
+            else if ("mac".equals(v[2])) mac++;
+            else if ("web".equals(v[2])) web++;
             else android++;
             if (first >= dayStart) newToday++;
             if (now - first < 7 * 86400_000L) new7++;
@@ -523,7 +580,7 @@ final class KindeskAdmin {
                 mau++;
                 versions.merge(v[3], 1, Integer::sum);
                 brands.merge(v[5], 1, Integer::sum);
-                oses.merge(v[4].isEmpty() ? "" : ("windows".equals(v[2]) ? "" : "Android ") + v[4], 1, Integer::sum);
+                oses.merge(v[4].isEmpty() ? "" : ("android".equals(v[2]) ? "Android " : "") + v[4], 1, Integer::sum);
                 langs.merge(v[6], 1, Integer::sum);
                 planUse.merge(v.length > 7 && v[7] != null ? v[7] : "free", 1, Integer::sum);
                 if (v.length > 8 && "1".equals(v[8])) signed++;
@@ -533,7 +590,8 @@ final class KindeskAdmin {
             newPerDay.merge(Instant.ofEpochMilli(first).atZone(ZONE).toLocalDate().toString(), 1, Integer::sum);
         }
         j.append(",\"installs\":{\"total\":").append(total).append(",\"android\":").append(android)
-                .append(",\"windows\":").append(windows).append(",\"newToday\":").append(newToday)
+                .append(",\"windows\":").append(windows).append(",\"mac\":").append(mac).append(",\"web\":").append(web)
+                .append(",\"newToday\":").append(newToday)
                 .append(",\"new7\":").append(new7).append(",\"dau\":").append(dau).append(",\"wau\":").append(wau)
                 .append(",\"mau\":").append(mau).append(",\"quiet30\":").append(gone).append(",\"days\":[");
         for (int i = 13; i >= 0; i--) {
@@ -911,6 +969,7 @@ final class KindeskAdmin {
         j.append("],\"accounts\":{\"total\":").append(times.length).append(",\"today\":")
                 .append(signups.getOrDefault(today, 0)).append('}');
         installsJson(j, now);
+        siteJson(j);
 
         Runtime rt = Runtime.getRuntime();
         double cpu = -1;
@@ -1082,6 +1141,7 @@ final class KindeskAdmin {
             + "<section class=\"tab\" id=\"t-users\">"
             + "<div class=\"g k4\">"
             + "<div class=\"card hi\"><div class=\"lab\">Installed apps</div><div class=\"big\" id=\"uI\">–</div><div class=\"sm\" id=\"uI2\"></div></div>"
+            + "<div class=\"card hi\"><div class=\"lab\">Downloads from website</div><div class=\"big\" id=\"dL\">–</div><div class=\"sm\" id=\"dL2\"></div></div>"
             + "<div class=\"card hi\"><div class=\"lab\">Registered (accounts)</div><div class=\"big\" id=\"uR\">–</div><div class=\"sm\" id=\"uR2\"></div></div>"
             + "<div class=\"card te\"><div class=\"lab\">Time used (all apps)</div><div class=\"big\" id=\"tu\">–</div><div class=\"sm\" id=\"tu2\"></div></div>"
             + "<div class=\"card te\"><div class=\"lab\">Most used tool</div><div class=\"big\" id=\"mu\" style=\"font-size:22px\">–</div><div class=\"sm\" id=\"mu2\"></div></div>"
@@ -1096,6 +1156,7 @@ final class KindeskAdmin {
             + "<div class=\"card hi\"><div class=\"lab\">Online now</div><div class=\"big\" id=\"on\">–</div><div class=\"sm\" id=\"on2\"></div></div>"
             + "<div class=\"card hi\"><div class=\"lab\">Live meetings / help</div><div class=\"big\" id=\"rm\">–</div><div class=\"sm\" id=\"rm2\"></div></div>"
             + "<div class=\"card te\"><div class=\"lab\">Downloads (all time)</div><div class=\"big\" id=\"dl\">–</div><div class=\"sm\" id=\"dl2\"></div></div>"
+            + "<div class=\"card te\"><div class=\"lab\">Website (kindesk.onrender.com)</div><div class=\"big\" id=\"sv\">–</div><div class=\"sm\" id=\"sv2\"></div></div>"
             + "<div class=\"card te\"><div class=\"lab\">Accounts</div><div class=\"big\" id=\"ac\">–</div><div class=\"sm\" id=\"ac2\"></div></div>"
             + "</div>"
             + "<div class=\"g k4 sec\">"
@@ -1190,7 +1251,8 @@ final class KindeskAdmin {
             + "$('on').textContent=fmt(d.live.online);$('on2').textContent='Peak '+fmt(d.totals.peak)+(d.totals.peakAt?' · '+new Date(d.totals.peakAt).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'');"
             + "$('rm').textContent=fmt(d.live.active);$('rm2').textContent=fmt(d.live.inRooms)+' people inside · '+fmt(d.live.rooms-d.live.active)+' waiting for someone';"
             + "$('ac').textContent=fmt(d.accounts.total);$('ac2').textContent='+'+fmt(d.accounts.today)+' signed up today';"
-            + "const I=d.installs;$('in').textContent=fmt(I.total);$('in2').textContent=fmt(I.android)+' Android · '+fmt(I.windows)+' Windows';"
+            + "const I=d.installs;$('in').textContent=fmt(I.total);$('in2').textContent=fmt(I.android)+' Android · '+fmt(I.windows)+' Windows · '+fmt(I.mac||0)+' Mac · '+fmt(I.web||0)+' browser';"
+            + "const S=d.site;if(S){const t=k=>(S[k]||[0,0])[0];$('sv').textContent=fmt(t('visit.download'));$('sv2').textContent='Download page visits · '+fmt(t('visit.web'))+' browser meeting opens · '+fmt(t('dl.android')+t('dl.windows')+t('dl.windows-zip')+t('dl.mac-arm')+t('dl.mac-intel'))+' download clicks';}"
             + "$('nw').textContent=fmt(I.newToday);$('nw2').textContent=fmt(I.new7)+' in the last 7 days';"
             + "$('da').textContent=fmt(I.dau);$('da2').textContent=fmt(I.wau)+' in the last 7 days';"
             + "$('ma').textContent=fmt(I.mau);$('ma2').textContent=fmt(I.quiet30)+' not opened for 30+ days';"
@@ -1230,7 +1292,7 @@ final class KindeskAdmin {
             + "rs.forEach(rel=>rel.assets.forEach(a=>{by[a.name]=(by[a.name]||0)+a.download_count;tot+=a.download_count}));"
             + "$('dl').textContent=fmt(tot);const names={'Kindesk.apk':'Android app','Kindesk-Setup.exe':'Windows installer',"
             + "'Kindesk-Windows.zip':'Windows zip','Kindesk-PlayStore.aab':'Play Store file'};"
-            + "$('dl2').textContent=fmt(by['Kindesk.apk']||0)+' Android · '+fmt((by['Kindesk-Setup.exe']||0)+(by['Kindesk-Windows.zip']||0))+' Windows';"
+            + "$('dl2').textContent=fmt(by['Kindesk.apk']||0)+' Android · '+fmt((by['Kindesk-Setup.exe']||0)+(by['Kindesk-Windows.zip']||0))+' Windows · '+fmt((by['Kindesk-Mac-AppleSilicon.dmg']||0)+(by['Kindesk-Mac-Intel.dmg']||0))+' Mac';"
             + "$('files').innerHTML=Object.keys(by).sort((a,b)=>by[b]-by[a]).map(n=>'<tr><td>'+esc(names[n]||n)+'</td><td class=n><b>'+fmt(by[n])+'</b></td></tr>').join('');"
             + "$('vers').innerHTML='<div class=sm>Latest versions</div>'+rs.slice(0,5).map(rel=>{const c=rel.assets.reduce((s,a)=>s+a.download_count,0);"
             + "return '<span class=chip>'+esc(rel.tag_name)+' · '+fmt(c)+'</span>'}).join('')}"
@@ -1287,7 +1349,9 @@ final class KindeskAdmin {
             + "const sg=U.filter(u=>u.signed).length;$('uR2').textContent=fmt(sg)+' registered · '+fmt(U.length-sg)+' guests in the list below';$('tcU').textContent='('+fmt(U.length)+')';"
             + "$('tu').textContent=hm(tot);$('tu2').textContent='across '+fmt(U.length)+' apps';const top=Object.keys(sum).sort((a,b)=>sum[b]-sum[a]);"
             + "$('mu').textContent=top.length?(FN[top[0]]||top[0]):'–';$('mu2').textContent=top.slice(0,3).map(k=>(FN[k]||k)+' '+fmt(sum[k])).join(' · ');drawUsers()}catch(e){}}"
-            + "function money(d){const I=d.installs;if(I){$('uI').textContent=fmt(I.total);$('uI2').textContent=fmt(I.android)+' Android · '+fmt(I.windows)+' Windows · '+fmt(I.newToday)+' new today'}"
+            + "function money(d){const I=d.installs;if(I){$('uI').textContent=fmt(I.total);$('uI2').textContent=fmt(I.android)+' Android · '+fmt(I.windows)+' Windows · '+fmt(I.mac||0)+' Mac · '+fmt(I.web||0)+' browser · '+fmt(I.newToday)+' new today'}"
+            + "const S=d.site;if(S){const t=k=>(S[k]||[0,0])[0],n=k=>(S[k]||[0,0])[1];$('dL').textContent=fmt(t('dl.android')+t('dl.windows')+t('dl.windows-zip')+t('dl.mac-arm')+t('dl.mac-intel'));"
+            + "$('dL2').textContent=fmt(t('dl.android'))+' Android · '+fmt(t('dl.windows')+t('dl.windows-zip'))+' Windows · '+fmt(t('dl.mac-arm')+t('dl.mac-intel'))+' Mac · today '+fmt(n('dl.android')+n('dl.windows')+n('dl.windows-zip')+n('dl.mac-arm')+n('dl.mac-intel'))+' · site visits '+fmt(t('visit.download'))+' · browser opens '+fmt(t('visit.web'))}"
             + "if(d.accounts)$('uR').textContent=fmt(d.accounts.total);"
             + "const M=d.money;if(!M)return;const r=n=>'₹'+fmt(n);$('tcM').textContent=M.month?'('+r(M.month)+')':'';$('mo').textContent=r(M.month);$('mo2').textContent=fmt(M.monthCount)+' payments this month';"
             + "$('mall').textContent=r(M.all);$('mall2').textContent=fmt(M.count)+' records';"
