@@ -93,6 +93,7 @@ final class Room {
     static final byte CS_AWAY = 7;
     static final byte CS_STOPPED = 8;       // allowed, but their phone stopped Kindesk remote help: taps can't reach it
     static final byte CS_PRIVATE = 9;       // a banking, UPI or password screen is open: taps are paused
+    static final byte CS_SECURE = 11;       // a computer shows a Windows/macOS security screen (UAC, lock, password)
     static final byte CS_OK = 10;           // taps are reaching their phone again          // Kindesk is closed on their phone: a notification asks them to open it     // phone -> controllers: UTF-8 "app\tscreen\tevent" (what it shows now)           // hub -> member (Kindesk Fleet): int slowest screen gap in ms, to save data
 
     // Host commands (HOST_CMD). Co-hosts may use all of them except HC_COHOST.

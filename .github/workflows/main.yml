@@ -241,3 +241,58 @@ jobs:
           files: |
             Kindesk-Windows.zip
             Kindesk-Setup.exe
+
+  mac:
+    needs: android
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest      # Apple silicon (M1 and newer)
+            arch: AppleSilicon
+          - os: macos-13          # Intel Macs
+            arch: Intel
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build the Mac app
+        shell: bash
+        run: |
+          set -e
+          mkdir -p desk/src desk/classes desk/input
+          cp SecureChannel.java Room.java RoomHub.java RoomClient.java AudioMixer.java Net.java WebSocket.java RelayLink.java Planner.java Account.java MeetingLog.java MeetingNotes.java Desk*.java desk/src/
+          javac -encoding UTF-8 --release 17 -d desk/classes desk/src/*.java
+          mkdir -p desk/classes/app/kindesk
+          if [ -f kindesk-logo.png ]; then cp kindesk-logo.png desk/classes/app/kindesk/logo.png; fi
+          jar --create --file desk/input/kindesk-desktop.jar --main-class app.kindesk.DeskApp -C desk/classes .
+          jpackage --type app-image --name Kindesk \
+            --input desk/input --main-jar kindesk-desktop.jar --main-class app.kindesk.DeskApp \
+            --dest desk/out --app-version 1.0.${{ github.run_number }} --vendor "Trivon Group India Pvt Ltd" \
+            --mac-package-identifier app.kindesk.desktop --icon kindesk.icns \
+            --add-modules java.desktop,java.prefs,jdk.crypto.ec \
+            --jlink-options "--strip-debug --no-header-files --no-man-pages"
+          PL=desk/out/Kindesk.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Kindesk uses the microphone only in meetings, while your Mic button is on.'" $PL
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Kindesk uses the camera only in meetings, while your Camera button is on.'" $PL
+          /usr/libexec/PlistBuddy -c "Add :NSAppleEventsUsageDescription string 'Kindesk opens System Settings pages for you.'" $PL
+          codesign --force --deep -s - desk/out/Kindesk.app
+          jpackage --type dmg --name Kindesk --app-image desk/out/Kindesk.app --dest desk/dmg \
+            --app-version 1.0.${{ github.run_number }} --vendor "Trivon Group India Pvt Ltd"
+          cp desk/dmg/*.dmg Kindesk-Mac-${{ matrix.arch }}.dmg
+          ls -la Kindesk-Mac-*.dmg
+
+      - name: Add it to the download page
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          fail_on_unmatched_files: false
+          files: Kindesk-Mac-${{ matrix.arch }}.dmg

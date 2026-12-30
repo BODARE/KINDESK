@@ -604,6 +604,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         if (blockedAsAttendee()) return;
         try {
             share.start(() -> peopleCount, (preview, jpeg) -> {
+                watchSecureScreen(preview);
                 screens.put(myId, preview);
                 client.sendScreen(jpeg);
                 SwingUtilities.invokeLater(() -> repaintPerson(myId));
@@ -859,22 +860,91 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
         audio.mixer.add(fromId, pcm);
     }
 
+    // Windows / macOS security screens (UAC Yes/No, lock screen, password prompts) are hidden from every app:
+    // the picture turns black and clicks do nothing. Tell the helper instead of leaving them guessing.
+    private int blackFrames;
+    private boolean secureShown;
+    private boolean workedCounted;
+
+    private void watchSecureScreen(java.awt.image.BufferedImage preview) {
+        int c = control.controllerId();
+        if (c < 0) {
+            blackFrames = 0;
+            secureShown = false;
+            return;
+        }
+        blackFrames = DeskPc.secureScreen(preview) ? blackFrames + 1 : 0;
+        if (blackFrames >= 3 && !secureShown) {
+            secureShown = true;
+            DeskPc.count("c_secure");
+            client.sendControlStatus(c, Room.CS_SECURE);
+        } else if (blackFrames == 0 && secureShown) {
+            secureShown = false;
+            client.sendControlStatus(c, Room.CS_OK);
+        }
+    }
+
+    /** Allow window: always on top (the owner is often in another app), Allow works after 3 seconds. */
+    private boolean askAllow(String who) {
+        setState(java.awt.Frame.NORMAL);
+        toFront();
+        javax.swing.JDialog d = new javax.swing.JDialog(this, "Kindesk: " + who + " asks to control this computer", true);
+        d.setAlwaysOnTop(true);
+        javax.swing.JPanel col = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12));
+        col.setBorder(javax.swing.BorderFactory.createEmptyBorder(18, 20, 14, 20));
+        col.add(new javax.swing.JLabel("<html><div style='width:380px'><b style='font-size:14px'>" + who
+                + " wants to use your mouse and keyboard.</b><br><br>Allow only people you know and trust. "
+                + "<b>Banks, police, courier or telecom companies never ask for this.</b> If someone on a call asks "
+                + "you to allow control, say no.<br><br>You can stop any time with the red Stop bar at the top of "
+                + "your screen.</div></html>"), java.awt.BorderLayout.CENTER);
+        javax.swing.JButton allow = new javax.swing.JButton("Allow (3)");
+        javax.swing.JButton deny = new javax.swing.JButton("Don't allow");
+        allow.setEnabled(false);
+        boolean[] ok = {false};
+        allow.addActionListener(e -> {
+            ok[0] = true;
+            d.dispose();
+        });
+        deny.addActionListener(e -> d.dispose());
+        javax.swing.JPanel b = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT));
+        b.add(deny);
+        b.add(allow);
+        col.add(b, java.awt.BorderLayout.SOUTH);
+        d.setContentPane(col);
+        d.pack();
+        d.setLocationRelativeTo(this);
+        int[] left = {3};
+        javax.swing.Timer t = new javax.swing.Timer(1000, e -> {
+            left[0]--;
+            if (left[0] <= 0) {
+                allow.setText("Allow");
+                allow.setEnabled(true);
+                ((javax.swing.Timer) e.getSource()).stop();
+            } else {
+                allow.setText("Allow (" + left[0] + ")");
+            }
+        });
+        t.start();
+        java.awt.Toolkit.getDefaultToolkit().beep();
+        d.setVisible(true);
+        t.stop();
+        return ok[0];
+    }
+
     @Override
     public void onControlRequest(int fromId) {
         SwingUtilities.invokeLater(() -> {
             Room.Person p = people.get(fromId);
             String who = p != null ? p.name : "Someone";
-            Object[] options = {"Allow", "Deny"};
-            int r = JOptionPane.showOptionDialog(this,
-                    who + " wants to control this computer (mouse and keyboard).\n\n"
-                            + "Only allow people you know and trust. You can stop at any time\n"
-                            + "with the red Stop control bar at the top of your screen.",
-                    "Kindesk: remote control request", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
-                    null, options, options[1]);
-            if (r != 0) {
+            DeskPc.count("c_ask");
+            client.sendControlStatus(fromId, Room.CS_CHOOSING);
+            if (!askAllow(who)) {
+                DeskPc.count("c_refused");
+                client.sendControlStatus(fromId, Room.CS_REFUSED);
                 client.replyControl(fromId, false);
                 return;
             }
+            workedCounted = false;
             if (!share.isRunning()) toggleShare();
             if (!share.isRunning() || !control.allow(fromId, who, this::stopBeingControlled)) {
                 client.replyControl(fromId, false);
@@ -882,6 +952,7 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
                 return;
             }
             client.replyControl(fromId, true);
+            client.sendControlStatus(fromId, Room.CS_OK);
             showToast(who + " is now controlling this computer.");
         });
     }
@@ -905,6 +976,36 @@ final class DeskMeeting extends JFrame implements RoomClient.Listener {
     @Override
     public void onInput(int fromId, Room.Input input) {
         control.apply(fromId, input);
+        if (!workedCounted && fromId == control.controllerId()
+                && (input.action == Room.IN_UP || input.action == Room.IN_CLICK)) {
+            workedCounted = true;
+            DeskPc.count("c_worked");
+        }
+    }
+
+    /** What the other phone or computer is doing while this computer asks to control it. */
+    @Override
+    public void onControlStatus(int fromId, byte state) {
+        SwingUtilities.invokeLater(() -> {
+            Room.Person p = people.get(fromId);
+            String who = p != null ? p.name : "They";
+            String m;
+            switch (state) {
+                case Room.CS_CHOOSING: m = who + " sees the Allow window now. Tell them to click Allow."; break;
+                case Room.CS_SETUP: m = who + " is switching on Kindesk remote help in their phone's Settings (one time)."; break;
+                case Room.CS_SHARING: m = who + " is starting screen sharing. Tell them to tap Start now."; break;
+                case Room.CS_CALL: m = who + " is on a phone call. For safety, control works after the call."; break;
+                case Room.CS_NO_SHARE: m = who + " did not start sharing. Ask again."; break;
+                case Room.CS_REFUSED: m = who + " said no."; break;
+                case Room.CS_AWAY: m = "Waiting for " + who + " to open Kindesk."; break;
+                case Room.CS_STOPPED: m = "Clicks are not reaching " + who + "'s phone. Their phone stopped Kindesk remote help; they see the fix now."; break;
+                case Room.CS_PRIVATE: m = "Private screen on " + who + "'s device (banking, UPI or password): control is paused."; break;
+                case Room.CS_SECURE: m = who + "'s computer shows a security screen (Yes/No prompt, lock or password). Ask them to click Yes or unlock."; break;
+                case Room.CS_OK: m = "You can control " + who + "'s screen again."; break;
+                default: return;
+            }
+            showToast(m);
+        });
     }
 
     @Override
