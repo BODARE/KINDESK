@@ -8,67 +8,81 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="icon" href="/icon-192.png">
-<meta name="theme-color" content="#7E3BED">
+<meta name="theme-color" content="#FFFFFF">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Kindesk">
 <style>
-:root{--violet:#7E3BED;--teal:#C6FF34;--ink:#14112E;--ink2:#1D1942;--paper:#F7F6FB;--soft:#ECEAF6;--muted:#4B4766;--red:#D93A3A}
+:root{--violet:#7E3BED;--violet-d:#5B21B6;--lav:#F3EEFF;--lav2:#E9E1FD;--line:#E6E1F3;--ink:#1B1733;--muted:#615C7A;--bg:#F8F7FC;--white:#FFFFFF;--lime:#C6FF34;--red:#E5484D;--teal:#C6FF34}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--ink);color:var(--paper);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-button{font:inherit;cursor:pointer;border:0;border-radius:12px}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px;transition:background .15s,transform .05s,box-shadow .15s}
+button:active{transform:scale(.98)}
 .hidden{display:none!important}
-#start{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
-.card{background:var(--paper);color:var(--ink);border-radius:24px;padding:30px 26px;width:100%;max-width:420px;text-align:center}
-.card h1{font-size:24px;margin:12px 0 4px}.card p{color:var(--muted);line-height:1.5;margin:8px 0}
-.card input{width:100%;padding:14px;border:1px solid #D8D4EC;border-radius:12px;font-size:17px;margin:6px 0;background:#fff;color:var(--ink)}
-.label{display:block;text-align:left;font-size:13px;font-weight:700;color:var(--violet);margin-top:12px}
-.primary{background:var(--violet);color:var(--paper);width:100%;padding:15px;font-size:17px;font-weight:700;margin-top:16px}
-.primary:disabled{opacity:.6}
-.small{font-size:13px;color:var(--muted)}
-.err{color:var(--red);font-weight:600;min-height:20px}
-#meeting{height:100%;display:flex;flex-direction:column}
-header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--ink2);font-size:14px;flex-wrap:wrap}
-header b{font-size:16px}
-.badge{padding:3px 9px;border-radius:999px;font-weight:700;font-size:12px}
-.rec{background:var(--red);color:#fff}.notes{background:var(--teal);color:var(--ink)}.web{background:var(--violet);color:#fff}
+/* ---------- join screen */
+#start{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;
+  background:radial-gradient(1200px 600px at 15% -10%,#EFE7FF 0,transparent 60%),radial-gradient(900px 500px at 110% 110%,#F1ECFF 0,transparent 60%),var(--bg)}
+.card{background:var(--white);color:var(--ink);border-radius:24px;padding:34px 30px;width:100%;max-width:440px;text-align:center;
+  box-shadow:0 1px 2px rgba(27,23,51,.04),0 18px 50px rgba(91,33,182,.12);border:1px solid var(--line)}
+.card h1{font-size:26px;letter-spacing:-.3px;margin:14px 0 4px}.card p{color:var(--muted);line-height:1.55;margin:8px 0}
+.card input{width:100%;padding:14px 16px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;margin:6px 0;background:#FCFBFF;color:var(--ink);outline:none}
+.card input:focus{border-color:var(--violet);box-shadow:0 0 0 4px rgba(126,59,237,.12);background:#fff}
+.label{display:block;text-align:left;font-size:13px;font-weight:700;color:var(--ink);margin-top:14px}
+.primary{background:var(--violet);color:#fff;width:100%;padding:15px;font-size:16px;font-weight:700;margin-top:18px;box-shadow:0 8px 20px rgba(126,59,237,.28)}
+.primary:hover{background:var(--violet-d)}
+.primary:disabled{opacity:.6;box-shadow:none}
+.small{font-size:12.5px;color:var(--muted)}
+.err{color:var(--red);font-weight:600;min-height:20px;margin-top:6px}
+.chip{display:inline-block;background:var(--lime);color:#000;font-weight:800;font-size:11.5px;letter-spacing:.3px;padding:5px 10px;border-radius:999px}
+/* ---------- meeting */
+#meeting{height:100%;display:flex;flex-direction:column;background:var(--bg)}
+header{display:flex;align-items:center;gap:10px;padding:12px 18px;background:var(--white);border-bottom:1px solid var(--line);font-size:14px;flex-wrap:wrap;color:var(--muted)}
+header b{font-size:17px;color:var(--ink);display:flex;align-items:center;gap:8px}
+header b::before{content:"";width:26px;height:26px;border-radius:8px;background:var(--violet) url("/icon-192.png") center/cover}
+#codeLabel{background:var(--lav);color:var(--violet-d);font-weight:700;padding:4px 10px;border-radius:8px;letter-spacing:.5px}
+.badge{padding:4px 10px;border-radius:999px;font-weight:700;font-size:11.5px}
+.rec{background:var(--red);color:#fff}.notes{background:var(--lime);color:#000}.web{background:var(--lav);color:var(--violet-d)}
 #main{flex:1;display:flex;min-height:0}
-#stage{flex:1;overflow:auto;padding:10px;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));align-content:start}
+#stage{flex:1;overflow:auto;padding:16px;display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));align-content:start}
 #stage.focus{grid-template-columns:1fr}
-.tile{position:relative;background:#26214f;border-radius:14px;overflow:hidden;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;outline:3px solid transparent}
-.tile.speaking{outline-color:var(--teal)}
-.tile img{width:100%;height:100%;object-fit:contain;background:#000}
-.avatar{width:72px;height:72px;border-radius:50%;background:var(--violet);display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:800}
-.name{position:absolute;left:8px;bottom:8px;background:rgba(20,17,46,.75);padding:3px 9px;border-radius:8px;font-size:13px}
-.more{color:#B9B4D8;align-self:center;text-align:center;padding:20px}
-#caption{min-height:0;padding:0 14px;text-align:center;font-size:16px}
-#caption div{background:rgba(0,0,0,.55);display:inline-block;padding:5px 12px;border-radius:8px;margin:2px}
-#side{width:330px;background:var(--paper);color:var(--ink);display:flex;flex-direction:column}
-#side h3{margin:0;padding:12px 14px;border-bottom:1px solid var(--soft);display:flex;justify-content:space-between}
-#side h3 button{background:none;font-size:20px}
-#chatlog{flex:1;overflow:auto;padding:10px 14px;font-size:14px}
-#chatlog p{margin:6px 0;line-height:1.4}#chatlog .who{font-weight:700;color:var(--violet)}
-#chatform{display:flex;gap:6px;padding:10px;border-top:1px solid var(--soft)}
-#chatform input{flex:1;padding:10px;border:1px solid #D8D4EC;border-radius:10px;font-size:15px}
-#chatform button{background:var(--violet);color:#fff;padding:0 14px}
-#bar{display:flex;justify-content:center;gap:8px;padding:10px;background:var(--ink2);flex-wrap:wrap}
-#bar button{background:#2E2861;color:var(--paper);padding:11px 14px;font-weight:600;min-width:84px}
-#bar button.on{background:var(--violet)}
-#bar button.leave{background:var(--red)}
+.tile{position:relative;background:linear-gradient(160deg,#F1ECFF,#E7DEFC);border-radius:18px;overflow:hidden;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;
+  outline:3px solid transparent;outline-offset:-3px;box-shadow:0 1px 2px rgba(27,23,51,.05),0 6px 18px rgba(91,33,182,.08);border:1px solid var(--line)}
+.tile.speaking{outline-color:var(--lime);box-shadow:0 0 0 4px rgba(198,255,52,.45),0 6px 18px rgba(91,33,182,.12)}
+.tile img{width:100%;height:100%;object-fit:contain;background:#F4F1FB}
+.avatar{width:76px;height:76px;border-radius:50%;background:var(--violet);color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:800;box-shadow:0 8px 20px rgba(126,59,237,.3)}
+.name{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--ink);padding:4px 10px;border-radius:8px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(27,23,51,.12)}
+.more{color:var(--muted);align-self:center;text-align:center;padding:20px}
+#caption{min-height:0;padding:0 16px 6px;text-align:center;font-size:16px}
+#caption div{background:var(--ink);color:#fff;display:inline-block;padding:6px 14px;border-radius:10px;margin:2px;opacity:.92}
+#side{width:340px;background:var(--white);color:var(--ink);display:flex;flex-direction:column;border-left:1px solid var(--line)}
+#side h3{margin:0;padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:16px}
+#side h3 button{background:var(--lav);color:var(--violet-d);width:32px;height:32px;font-size:18px;border-radius:50%}
+#chatlog{flex:1;overflow:auto;padding:12px 16px;font-size:14px}
+#chatlog p{margin:8px 0;line-height:1.45;background:var(--bg);padding:8px 12px;border-radius:12px}#chatlog .who{font-weight:700;color:var(--violet)}
+#chatform{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
+#chatform input{flex:1;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;font-size:15px;outline:none}
+#chatform input:focus{border-color:var(--violet)}
+#chatform button{background:var(--violet);color:#fff;padding:0 16px;font-weight:700}
+#bar{display:flex;justify-content:center;gap:10px;padding:12px 14px 16px;background:var(--white);border-top:1px solid var(--line);flex-wrap:wrap}
+#bar button{background:var(--lav);color:var(--violet-d);padding:12px 18px;font-weight:700;min-width:96px;border-radius:999px;font-size:14px}
+#bar button:hover{background:var(--lav2)}
+#bar button.on{background:var(--violet);color:#fff;box-shadow:0 6px 16px rgba(126,59,237,.3)}
+#bar button.leave{background:var(--red);color:#fff}
 #bar button:disabled{opacity:.45}
-#toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:var(--paper);color:var(--ink);padding:10px 16px;border-radius:12px;font-weight:600;max-width:90%;z-index:5}
-#overlay{position:fixed;inset:0;background:rgba(20,17,46,.92);display:flex;align-items:center;justify-content:center;z-index:4;padding:20px}
-#poll{position:fixed;right:16px;bottom:80px;background:var(--paper);color:var(--ink);border-radius:16px;padding:16px;width:300px;z-index:3;box-shadow:0 8px 30px rgba(0,0,0,.4)}
-#poll button{display:block;width:100%;background:var(--soft);color:var(--violet);padding:10px;margin-top:8px;text-align:left;font-weight:600}
-@media (max-width:760px){#side{position:fixed;inset:0;width:auto;z-index:3}#stage{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}#bar button{min-width:0;padding:10px}}
+#toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:12px;font-weight:600;max-width:90%;z-index:5;box-shadow:0 10px 30px rgba(27,23,51,.25)}
+#overlay{position:fixed;inset:0;background:rgba(248,247,252,.94);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;z-index:4;padding:20px}
+#poll{position:fixed;right:18px;bottom:90px;background:var(--white);color:var(--ink);border-radius:18px;padding:18px;width:310px;z-index:3;box-shadow:0 18px 50px rgba(91,33,182,.18);border:1px solid var(--line)}
+#poll button{display:block;width:100%;background:var(--lav);color:var(--violet-d);padding:11px;margin-top:8px;text-align:left;font-weight:600}
+@media (max-width:760px){#side{position:fixed;inset:0;width:auto;z-index:3}#stage{padding:10px;gap:10px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}#bar{gap:6px}#bar button{min-width:0;padding:10px 12px;font-size:13px}header{padding:10px 12px}}
 </style>
 </head>
 <body>
 <section id="start">
   <div class="card">
     <svg width="72" height="72" viewBox="0 0 200 200" aria-label="Kindesk"><rect width="200" height="200" rx="45" fill="#7E3BED"/><g stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" fill="none"><line x1="68" y1="36" x2="68" y2="114"/><line x1="68" y1="106" x2="136" y2="36"/><line x1="79" y1="83" x2="136" y2="154"/></g><circle cx="68" cy="150" r="13" fill="#FFFFFF"/></svg>
-    <h1>Join in your browser</h1>
-    <p>No app needed. Works on a computer or a phone.</p>
+    <div style="margin-top:12px"><span class="chip">NO APP NEEDED</span></div>
+    <h1>Join a Kindesk meeting</h1>
+    <p>Works on any computer or phone, right in this browser.</p>
     <label class="label" for="name">Your name</label>
     <input id="name" maxlength="40" autocomplete="name" placeholder="Your name">
     <label class="label" for="code">Meeting code</label>
