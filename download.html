@@ -7,60 +7,80 @@
 <meta name="description" content="Kindesk for Android, Windows and Mac: video meetings and safe remote help for family. Free download.">
 <link rel="icon" href="/icon-192.png">
 <style>
-:root{--ink:#14112E;--violet:#7E3BED;--soft:#ECEAF6;--muted:#4B4766;--paper:#FFFFFF}
+:root{--ink:#1B1733;--violet:#7E3BED;--violet-d:#5B21B6;--lav:#F3EEFF;--line:#E6E1F3;--muted:#615C7A;--bg:#F8F7FC;--paper:#FFFFFF;--soft:#F3EEFF}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif;background:var(--ink);color:var(--paper)}
-header{max-width:980px;margin:0 auto;padding:40px 22px 20px;display:flex;gap:18px;align-items:center}
-header img{width:64px;height:64px;border-radius:16px}
-header h1{margin:0;font-size:30px}
-header p{margin:4px 0 0;color:#C9C5E8}
-main{max-width:980px;margin:0 auto;padding:0 22px 40px}
-.hero{background:var(--paper);color:var(--ink);border-radius:22px;padding:24px;margin-bottom:22px}
-.hero h2{margin:0 0 6px;font-size:22px}
-.hero p{margin:0 0 16px;color:var(--muted)}
-.btn{display:inline-block;border-radius:14px;padding:14px 20px;font-size:17px;font-weight:700;text-decoration:none;margin:4px 8px 4px 0}
-.primary{background:var(--violet);color:#fff}
-.lime{display:inline-block;background:#C6FF34;color:#000;font-weight:800;font-size:12px;padding:5px 10px;border-radius:20px;margin-bottom:10px}.soft{background:var(--soft);color:var(--violet)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
-.card{background:#211C47;border-radius:18px;padding:18px}
-.card h3{margin:0 0 4px;font-size:18px}.card .sys{color:#C9C5E8;font-size:13px;margin:0 0 12px}
+body{margin:0;font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+.top{background:var(--paper);border-bottom:1px solid var(--line)}
+header{max-width:1040px;margin:0 auto;padding:16px 22px;display:flex;gap:12px;align-items:center}
+header img{width:40px;height:40px;border-radius:11px}
+header h1{margin:0;font-size:20px;letter-spacing:-.2px}
+header p{margin:0;color:var(--muted);font-size:13px}
+header .nav{margin-left:auto;display:flex;gap:18px;font-size:14px;font-weight:600}
+header .nav a{color:var(--muted);text-decoration:none}header .nav a:hover{color:var(--violet)}
+main{max-width:1040px;margin:0 auto;padding:28px 22px 50px}
+.hero{background:linear-gradient(135deg,#8B4DF0 0%,#6D2BD9 100%);color:#fff;border-radius:28px;padding:40px 38px;margin-bottom:34px;position:relative;overflow:hidden;box-shadow:0 24px 60px rgba(91,33,182,.25)}
+.hero::after{content:"";position:absolute;right:-80px;top:-80px;width:320px;height:320px;border-radius:50%;background:rgba(255,255,255,.08)}
+.hero h2{margin:12px 0 8px;font-size:34px;letter-spacing:-.6px;line-height:1.15;max-width:560px}
+.hero p{margin:0 0 24px;color:#EDE6FF;font-size:17px;max-width:560px;line-height:1.5}
+.btn{display:inline-block;border-radius:14px;padding:14px 22px;font-size:16px;font-weight:700;text-decoration:none;margin:4px 10px 4px 0;transition:transform .05s,box-shadow .15s}
+.btn:active{transform:scale(.98)}
+.hero .primary{background:#fff;color:var(--violet-d);box-shadow:0 8px 20px rgba(0,0,0,.12)}
+.hero .soft{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35)}
+.primary{background:var(--violet);color:#fff}.soft{background:var(--lav);color:var(--violet-d)}
+h2.sec{font-size:22px;margin:0 0 14px;letter-spacing:-.3px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 1px 2px rgba(27,23,51,.04),0 8px 24px rgba(91,33,182,.06)}
+.card h3{margin:0 0 4px;font-size:18px}.card .sys{color:var(--muted);font-size:13px;margin:0 0 14px}
 .card .btn{display:block;text-align:center;margin:8px 0;font-size:15px;padding:12px}
-details{background:#211C47;border-radius:14px;padding:14px 16px;margin-top:12px}
+.ico{width:44px;height:44px;border-radius:12px;background:var(--lav);display:flex;align-items:center;justify-content:center;margin-bottom:12px;font-size:22px}
+details{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-top:12px}
 summary{cursor:pointer;font-weight:700}
-details ol{margin:10px 0 2px 20px;padding:0;line-height:1.6;color:#E4E1F5}
-.note{font-size:13px;color:#C9C5E8;line-height:1.6;margin-top:22px}
-a{color:#CBB6FF}
+details ol{margin:12px 0 2px 20px;padding:0;line-height:1.7;color:var(--muted)}
+details b{color:var(--ink)}
+.trust{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:34px 0 8px}
+.trust div{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:16px 18px;font-size:14px;color:var(--muted);line-height:1.5}
+.trust b{display:block;color:var(--ink);font-size:15px;margin-bottom:2px}
+.note{font-size:13px;color:var(--muted);line-height:1.6;margin-top:26px;border-top:1px solid var(--line);padding-top:18px}
+a{color:var(--violet)}
+.lime{display:inline-block;background:#C6FF34;color:#000;font-weight:800;font-size:12px;letter-spacing:.3px;padding:6px 12px;border-radius:999px}
+@media(max-width:640px){.hero{padding:28px 22px;border-radius:22px}.hero h2{font-size:26px}header .nav{display:none}}
 </style>
 </head>
 <body>
-<header>
+<div class="top"><header>
   <img src="/icon-192.png" alt="">
   <div><h1>Kindesk</h1><p>Be there, from anywhere · दूर असूनही, सोबत · दूर रहकर भी, साथ में</p></div>
-</header>
+  <nav class="nav"><a href="#all">Download</a><a href="/web">Join in browser</a><a href="/privacy">Privacy</a></nav>
+</header></div>
 <main>
   <section class="hero" id="hero">
     <span class="lime">FREE · Android · Windows · Mac</span>
-    <h2 id="heroTitle">Download Kindesk</h2>
-    <p id="heroText">Video meetings and safe remote help for family. Free.</p>
+    <h2 id="heroTitle">Meetings and remote help, made simple and safe</h2>
+    <p id="heroText">Video meetings and safe remote help for your family, class or team. Help someone on their phone or computer, only after they tap Allow.</p>
     <a class="btn primary" id="heroBtn" href="#all">Choose your device</a>
     <a class="btn soft" href="/web">Join a meeting in this browser</a>
   </section>
 
-  <h2 id="all" style="font-size:20px">All downloads</h2>
+  <h2 id="all" class="sec">All downloads</h2>
   <div class="grid">
-    <div class="card"><h3>Android</h3><p class="sys">Android 8 or newer</p>
+    <div class="card"><div class="ico">📱</div><h3>Android</h3><p class="sys">Android 8 or newer</p>
       <a class="btn primary" href="/dl/android">Download for Android</a></div>
-    <div class="card"><h3>Windows</h3><p class="sys">Windows 10 or 11, 64-bit</p>
+    <div class="card"><div class="ico">💻</div><h3>Windows</h3><p class="sys">Windows 10 or 11, 64-bit</p>
       <a class="btn primary" href="/dl/windows">Download for Windows</a>
       <a class="btn soft" href="/dl/windows-zip">No-install zip</a></div>
-    <div class="card"><h3>Mac</h3><p class="sys">macOS 12 or newer</p>
+    <div class="card"><div class="ico">🖥️</div><h3>Mac</h3><p class="sys">macOS 12 or newer</p>
       <a class="btn primary" href="/dl/mac-arm">Mac with Apple chip (M1–M4)</a>
       <a class="btn soft" href="/dl/mac-intel">Mac with Intel chip</a></div>
-    <div class="card"><h3>Any browser</h3><p class="sys">Chrome, Edge, Safari, Firefox</p>
+    <div class="card"><div class="ico">🌐</div><h3>Any browser</h3><p class="sys">Chrome, Edge, Safari, Firefox</p>
       <a class="btn primary" href="/web">Open Kindesk in the browser</a></div>
   </div>
 
-  <h2 style="font-size:20px;margin-top:28px">First time opening</h2>
+  <div class="trust">
+    <div><b>You stay in control</b>Nothing happens until you tap Allow. A red Stop bar is always on screen.</div>
+    <div><b>Scam safe</b>Banking, UPI and password screens are hidden. No control during phone calls.</div>
+    <div><b>Private</b>Screens, voices and chat are locked on your device. No ads, never sold.</div>
+  </div>
+  <h2 class="sec" style="margin-top:30px">First time opening</h2>
   <details id="dAndroid"><summary>Android: "Install unknown apps"</summary><ol>
     <li>Open the downloaded Kindesk.apk.</li>
     <li>If asked, tap <b>Settings</b> → allow <b>Install unknown apps</b> for your browser, then go back and tap <b>Install</b>.</li>
@@ -86,10 +106,10 @@ a{color:#CBB6FF}
   var ua=navigator.userAgent, p=(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||"";
   var base="/dl/";
   var t=document.getElementById("heroTitle"), x=document.getElementById("heroText"), b=document.getElementById("heroBtn"), d=null;
-  if(/Android/i.test(ua)){t.textContent="Kindesk for Android";b.textContent="Download for Android";b.href=base+"android";d="dAndroid";}
+  if(/Android/i.test(ua)){b.textContent="Download for Android";b.href=base+"android";d="dAndroid";}
   else if(/iPhone|iPad|iPod/i.test(ua)){t.textContent="Kindesk on iPhone and iPad";x.textContent="The iPhone app is coming. Join meetings in Safari now.";b.textContent="Open in Safari";b.href="/web";}
-  else if(/Win/i.test(p)||/Windows/i.test(ua)){t.textContent="Kindesk for Windows";b.textContent="Download for Windows";b.href=base+"windows";d="dWindows";}
-  else if(/Mac/i.test(p)||/Macintosh/i.test(ua)){t.textContent="Kindesk for Mac";b.textContent="Download for Mac (Apple chip)";b.href=base+"mac-arm";x.textContent="Older Mac with an Intel chip? Use the Intel download below.";d="dMac";}
+  else if(/Win/i.test(p)||/Windows/i.test(ua)){b.textContent="Download for Windows";b.href=base+"windows";d="dWindows";}
+  else if(/Mac/i.test(p)||/Macintosh/i.test(ua)){b.textContent="Download for Mac (Apple chip)";b.href=base+"mac-arm";x.textContent="Older Mac with an Intel chip? Use the Intel download below.";d="dMac";}
   if(d){document.getElementById(d).open=true;}
 })();
 </script>
